@@ -27,7 +27,12 @@ fn application() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("DB_CONNECTION", "sqlite")
-        .with_env("DATABASE_URL", "sqlite::memory:")
+        // An absolute, drive-free path survives SQLx's URL round-trip on Windows.
+        // Private caches keep this named in-memory database isolated per test pool.
+        .with_env(
+            "DATABASE_URL",
+            "sqlite:////permission-tests/memory?mode=memory&cache=private",
+        )
         .with_env("PERMISSION_EVENTS", "true")
         .with_env("PERMISSION_TEAMS", "true")
         .with_env("PERMISSION_CACHE_STORE", "permissions")
