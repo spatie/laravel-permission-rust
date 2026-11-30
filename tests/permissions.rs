@@ -6,7 +6,7 @@ use spatie_permission::{
 };
 use support::*;
 
-#[tokio::test]
+#[laravel::test]
 async fn real_migrations_models_relations_and_database_persistence() -> laravel::Result<()> {
     let (directory, app) = setup(PermissionConfig::default()).await;
     app.scope(async || {
@@ -40,6 +40,8 @@ async fn real_migrations_models_relations_and_database_persistence() -> laravel:
                 .await?
         );
         assert!(user.has_any_role(["reviewer", "writer"]).await?);
+        assert!(!user.has_role("missing").await?);
+        assert!(user.has_any_role(["missing", "writer"]).await?);
         assert!(!user.has_all_roles(["writer", "reviewer"]).await?);
         assert!(user.has_exact_roles(["writer", "writer"]).await?);
         assert!(!user.has_exact_roles(["writer", "reviewer"]).await?);
@@ -85,7 +87,7 @@ async fn real_migrations_models_relations_and_database_persistence() -> laravel:
         .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn team_guard_and_polymorphic_identities_do_not_leak_and_sync_is_atomic()
 -> laravel::Result<()> {
     let config = PermissionConfig {
@@ -149,7 +151,7 @@ async fn team_guard_and_polymorphic_identities_do_not_leak_and_sync_is_atomic()
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn application_transactions_roll_back_records_and_grants_together() -> laravel::Result<()> {
     let config = PermissionConfig {
         events_enabled: true,
@@ -207,7 +209,7 @@ async fn application_transactions_roll_back_records_and_grants_together() -> lar
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn cache_is_real_but_never_overrides_revocation_or_database_failures() -> laravel::Result<()>
 {
     let (_directory, app) = setup(PermissionConfig::default()).await;
@@ -266,7 +268,7 @@ async fn cache_is_real_but_never_overrides_revocation_or_database_failures() -> 
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn wildcard_matching_and_numeric_names_use_real_persisted_grants() -> laravel::Result<()> {
     let config = PermissionConfig {
         enable_wildcard_permission: true,
@@ -314,7 +316,7 @@ async fn wildcard_matching_and_numeric_names_use_real_persisted_grants() -> lara
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn native_deletion_cascades_and_disallowed_contexts_are_rejected() -> laravel::Result<()> {
     let (_directory, app) = setup(PermissionConfig::default()).await;
     app.scope(async || {
@@ -342,7 +344,7 @@ async fn native_deletion_cascades_and_disallowed_contexts_are_rejected() -> lara
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn native_query_scopes_and_bulk_assignments_preserve_guard_team_and_morph_boundaries()
 -> laravel::Result<()> {
     let config = PermissionConfig {
@@ -538,7 +540,7 @@ async fn native_query_scopes_and_bulk_assignments_preserve_guard_team_and_morph_
     .await
 }
 
-#[tokio::test]
+#[laravel::test]
 async fn real_console_commands_write_models_validate_accounts_and_clear_the_cache()
 -> laravel::Result<()> {
     let config = PermissionConfig {

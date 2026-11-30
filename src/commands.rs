@@ -9,7 +9,8 @@ use laravel::{
 use std::marker::PhantomData;
 
 /// Register the five permission commands. `U` is the real application account model.
-/// The application must bind the same `Registrar<R>` in `.with_services`.
+/// The package provider calls this automatically and binds the matching `Registrar<R>`.
+/// Manual registration must also bind that registrar in `.with_services`.
 pub fn register_commands<U: Model + Authenticatable, R: RoleModel>(commands: &mut Commands)
 where
     U::Id: ToString,

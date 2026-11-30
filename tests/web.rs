@@ -5,7 +5,7 @@ use serde_json::json;
 use spatie_permission::{PermissionConfig, PermissionRegistrar, Subject};
 use support::*;
 
-#[tokio::test]
+#[laravel::test]
 async fn credentials_session_cookies_authentication_permissions_and_policies() -> laravel::Result<()>
 {
     let config = PermissionConfig {
@@ -153,5 +153,41 @@ async fn credentials_session_cookies_authentication_permissions_and_policies() -
         .with_cookies_from(&writer)
         .await
         .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn required_names_are_only_disclosed_when_explicitly_enabled() -> laravel::Result<()> {
+    for (permission, role) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (_directory, app) = setup(PermissionConfig {
+            display_permission_in_exception: permission,
+            display_role_in_exception: role,
+            ..Default::default()
+        })
+        .await;
+        app.scope(async || account("reader@example.test", false).await)
+            .await?;
+        let session = app
+            .post("/login")
+            .json(json!({"email": "reader@example.test", "password": "correct-password"}))
+            .await;
+        session.assert_ok();
+        for (path, name, display) in [
+            ("/permission", "edit articles", permission),
+            ("/role", "writer", role),
+            ("/either", "writer", permission && role),
+        ] {
+            let response = app
+                .get(path)
+                .with_cookies_from(&session)
+                .header("accept", "application/json")
+                .await;
+            response.assert_forbidden();
+            assert_eq!(
+                response.json()["message"].as_str().unwrap().contains(name),
+                display
+            );
+        }
+    }
     Ok(())
 }

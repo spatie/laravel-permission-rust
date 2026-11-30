@@ -1,33 +1,9 @@
 use crate::{
-    Error, GrantModel, Identifier, PermissionModel, Result, Role, RoleModel, Subject, User,
-    Wildcard, WildcardPermission,
+    Error, GrantModel, Identifier, PermissionConfig, PermissionModel, Result, Role, RoleModel,
+    Subject, User,
 };
 use laravel::{auth::Authenticatable, cache, db, model::Model};
-use std::{marker::PhantomData, time::Duration};
-
-#[derive(Debug, Clone)]
-pub struct PermissionConfig {
-    pub default_guard: String,
-    pub teams: bool,
-    pub enable_wildcard_permission: bool,
-    pub events_enabled: bool,
-    /// Namespace this key per application/database when using a shared cache store.
-    pub cache_key: String,
-    pub cache_expiration: Duration,
-}
-
-impl Default for PermissionConfig {
-    fn default() -> Self {
-        Self {
-            default_guard: "web".into(),
-            teams: false,
-            enable_wildcard_permission: false,
-            events_enabled: false,
-            cache_key: "spatie.permission.names".into(),
-            cache_expiration: Duration::from_secs(86400),
-        }
-    }
-}
+use std::marker::PhantomData;
 
 /// Uses Laravel's current application connection, including its ambient transactions.
 #[derive(Debug, Clone)]
@@ -90,7 +66,7 @@ impl<R: RoleModel> Registrar<R> {
     pub async fn create_permission(&self, name: &str, guard: &str) -> Result<R::Permission> {
         validate(name, guard)?;
         if self.config.enable_wildcard_permission {
-            WildcardPermission.validate(name)?;
+            self.config.wildcard.validate(name)?;
         }
         let permission = R::Permission::create_permission(name, guard).await?;
         self.forget_cached_permissions().await?;
@@ -210,7 +186,8 @@ impl<R: RoleModel> Registrar<R> {
     /// An administrative listing, never used to authorize a request.
     /// Direct ORM/SQL edits must explicitly reset this listing (or wait for its TTL).
     pub async fn cached_permission_names(&self, guard: &str) -> Result<Vec<String>> {
-        let catalog: Vec<(String, String)> = match cache::get(&self.config.cache_key).await? {
+        let store = self.cache_store()?;
+        let catalog: Vec<(String, String)> = match store.get(&self.config.cache_key).await? {
             Some(catalog) => catalog,
             None => {
                 let catalog: Vec<_> = R::Permission::query()
@@ -228,7 +205,7 @@ impl<R: RoleModel> Registrar<R> {
                 let key = self.config.cache_key.clone();
                 let ttl = self.config.cache_expiration;
                 let committed = catalog.clone();
-                db::after_commit(move || async move { cache::put(&key, committed, ttl).await })
+                db::after_commit(move || async move { store.put(&key, committed, ttl).await })
                     .await?;
                 catalog
             }
@@ -243,11 +220,19 @@ impl<R: RoleModel> Registrar<R> {
     /// Clears every catalog listing, including guards that no longer have permissions.
     pub async fn forget_cached_permissions(&self) -> Result<()> {
         let key = self.config.cache_key.clone();
+        let store = self.cache_store()?;
         db::after_commit(move || async move {
-            cache::forget(&key).await?;
+            store.forget(&key).await?;
             Ok(())
         })
         .await
+    }
+
+    fn cache_store(&self) -> Result<cache::Repository> {
+        match self.config.cache_store.as_deref() {
+            None | Some("default") => cache::manager().default_store(),
+            Some(name) => cache::store(name),
+        }
     }
 
     /// Polymorphic user tables cannot have a database foreign key to arbitrary user models.
@@ -256,7 +241,10 @@ impl<R: RoleModel> Registrar<R> {
         db::transaction(async |_| {
             for table in [R::MODEL_ROLES, R::Permission::MODEL_PERMISSIONS] {
                 db::table(table)
-                    .filter(db::col("model_type").eq(model_type) & db::col("model_id").eq(model_id))
+                    .filter(
+                        db::col("model_type").eq(model_type)
+                            & db::col(R::MODEL_MORPH_KEY).eq(model_id),
+                    )
                     .delete()
                     .await?;
             }

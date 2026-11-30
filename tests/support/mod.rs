@@ -61,7 +61,7 @@ async fn edit(request: Request) -> laravel::Result<&'static str> {
 }
 
 pub fn application(directory: &TempDir, config: PermissionConfig) -> Application {
-    let registrar = PermissionRegistrar::new(config).unwrap();
+    let registrar = PermissionRegistrar::new(config.clone()).unwrap();
     let middleware_registrar = registrar.clone();
     Application::configure()
         .for_testing(directory.path())
@@ -73,8 +73,17 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
                 directory.path().join("app.sqlite").display()
             ),
         )
-        .with_services(move |services| {
-            services.instance(registrar).instance(Audit::default());
+        .with_providers(|providers| {
+            providers.add(spatie_permission::service_provider::<
+                Account,
+                spatie_permission::Role,
+            >());
+        })
+        .with_config(move |sections, _| {
+            sections.set(config.clone());
+        })
+        .with_services(|services| {
+            services.instance(Audit::default());
         })
         .with_events(|events, _| {
             events.listen(
@@ -87,9 +96,6 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
         .with_migrations(laravel::db::migrations!("tests/migrations"))
         .with_auth(|auth, _| {
             auth.session::<model::Users<Account>>();
-        })
-        .with_commands(|commands, _| {
-            spatie_permission::register_commands::<Account, spatie_permission::Role>(commands);
         })
         .with_routing(move |routing, _| {
             routing.web(move |route| {

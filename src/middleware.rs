@@ -71,19 +71,9 @@ where
             if matches!(
                 self.kind,
                 MiddlewareKind::Role | MiddlewareKind::RoleOrPermission
-            ) {
-                match user.has_role(name.clone()).await {
-                    Ok(true) => return Ok(next.run(request).await),
-                    Err(error)
-                        if !matches!(
-                            error.downcast_ref::<crate::Error>(),
-                            Some(crate::Error::RoleDoesNotExist(..))
-                        ) =>
-                    {
-                        return Err(error);
-                    }
-                    _ => {}
-                }
+            ) && user.has_role(name.clone()).await?
+            {
+                return Ok(next.run(request).await);
             }
             if matches!(
                 self.kind,
@@ -92,6 +82,20 @@ where
             {
                 return Ok(next.run(request).await);
             }
+        }
+        let config = self.registrar.config();
+        let display = match self.kind {
+            MiddlewareKind::Role => config.display_role_in_exception,
+            MiddlewareKind::Permission => config.display_permission_in_exception,
+            MiddlewareKind::RoleOrPermission => {
+                config.display_role_in_exception && config.display_permission_in_exception
+            }
+        };
+        if display {
+            return Err(laravel::abort_with(
+                403,
+                format!("Required roles or permissions: {}.", self.names.join(", ")),
+            ));
         }
         Err(laravel::abort(403))
     }

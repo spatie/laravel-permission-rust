@@ -59,3 +59,18 @@ the same optional assignment events as individual user helpers. `sync_models(sub
 replaces this role's users across morph types in the selected team only. Every desired subject
 must have that team and the role's guard. Other roles and teams are untouched; an empty list
 clears only the selected team. Validation or database failures roll back the entire operation.
+
+Direct permissions have the same bulk API through `registrar.permission(&permission).await?`:
+`assign_to_model_ids`, `assign_to_models`, `remove_from_models`, `sync_models` and `models`.
+Sync replaces only that permission's direct assignments in the selected team. Inherited grants
+and other permissions are untouched.
+
+## Querying teams
+
+With teams enabled, `registrar.query_team("web", [17, 29], false, Account::query())?` finds
+accounts with any role in either team. Set `without` to `true` to exclude them. Multiple roles
+in a team do not duplicate accounts; direct permissions alone do not imply team membership.
+
+For a user's team records, pass your own native team-model builder to `user.teams(Team::query())?`
+and call `.get().await?`. Package code uses the model's real key; your builder retains filters,
+ordering and scopes. There is no package-owned default team model.

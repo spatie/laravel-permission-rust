@@ -1,7 +1,7 @@
 # Roles and permissions
 
-Private, unpublished integration with `laravel-rust` **0.1.0**. Requires Rust **1.99+**.
-Keep this repository and its documentation private. Do not publish the crate or announce it.
+Roles and permissions for `laravel-rust` **0.1.0**. Requires Rust **1.99+**.
+Install from Git; this crate is not published to crates.io.
 
 `Role` and `Permission` are Laravel models;
 their relations, queries, migrations, cache store, authentication and middleware run on the
@@ -12,7 +12,7 @@ published framework. No framework source is vendored or patched.
 ```toml
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", features = ["database-sqlite"] }
-spatie-permission = { path = "../laravel-permission-rust" }
+spatie-laravel-permission = { git = "https://github.com/spatie/laravel-permission-rust" }
 ```
 
 Add a forward migration, for example `database/migrations/2026_11_30_000000_permissions.rs`:
@@ -27,6 +27,36 @@ Register your migrations with
 `.with_migrations(laravel::db::migrations!("database/migrations"))`, then run the application's
 `migrate` command. Application accounts remain your own real Laravel models and tables.
 
+Register the package provider with your account and role models:
+
+```rust,no_run
+# use laravel::{Application, auth::{Authenticatable, RememberToken}, hash::PasswordHash, model::model};
+# #[model(table = "accounts")] #[derive(Authenticatable)]
+# pub struct Account {
+#     pub id: i64,
+#     pub email: String,
+#     #[serde(skip)] pub password: PasswordHash,
+#     #[serde(skip)] pub remember_token: Option<RememberToken>,
+# }
+Application::configure().with_providers(|providers| {
+    providers.add(spatie_permission::service_provider::<Account, spatie_permission::Role>());
+});
+```
+
+The provider registers typed configuration, a singleton registrar and five native console
+commands through `spatie-laravel-package-tools`. Configure authentication and routes in your
+application. See the [installation example](docs/installation-laravel.md) for a complete setup.
+
+## Features
+
+- Direct permissions and role inheritance, with any/all/exact role checks.
+- Guard namespaces, team-scoped assignments, global roles and wildcard permissions.
+- Application-owned role, permission, account and team models, including UUID/ULID keys,
+  custom columns, scopes and pivot names.
+- Native authenticated middleware, typed policies, console commands and model query builders.
+- Bulk role and permission assignment, atomic sync and committed assignment events.
+- Typed environment-backed configuration, named cache stores and custom wildcard interpreters.
+
 ## Assign and check permissions
 
 Run these operations inside an application handler or `app.scope(async || { ... })`.
@@ -35,7 +65,7 @@ Run these operations inside an application handler or `app.scope(async || { ... 
 use spatie_permission::{PermissionRegistrar, Subject};
 
 # async fn example() -> laravel::Result<()> {
-let registrar = PermissionRegistrar::default();
+let registrar = laravel::resolve::<PermissionRegistrar>().await?;
 let writer = registrar.create_role("writer", "web", None).await?;
 let edit = registrar.create_permission("edit articles", "web").await?;
 writer.give_permission_to(&edit).await?;

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Rename the Cargo package to `spatie-laravel-permission`, keeping the `spatie_permission` import.
+- Add a package-tools service provider, environment-backed config, named cache stores and
+  application overrides.
+- Add role permission checks, direct-permission predicates, custom wildcard interpretation,
+  team queries and bulk direct-permission assignments.
+- Make pivot column names configurable through model traits and emit typed attachment/detachment
+  events from user and role helpers after commit.
+- Return false for unknown roles and keep configured registrar options in role convenience methods.
+- Clean account grants through native deletion events, including all teams and transaction rollback.
 - Replace the bundled framework stand-in with `laravel-rust` 0.1.0. Requires Rust 1.99+.
 - Use real async models, many-to-many relations, migrations, application transactions,
   session authentication, typed policies and route middleware.

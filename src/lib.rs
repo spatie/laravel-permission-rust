@@ -4,10 +4,13 @@
 //! for migration registration and authenticated route middleware.
 mod assignments;
 mod commands;
+mod config;
 mod error;
 mod events;
 mod middleware;
 mod models;
+mod permission_assignments;
+mod provider;
 mod registrar;
 mod schema;
 mod scopes;
@@ -16,14 +19,19 @@ mod wildcard;
 
 pub use assignments::RoleAssignments;
 pub use commands::register_commands;
+pub use config::PermissionConfig;
 pub use error::Error;
-pub use events::AssignmentChanged;
+pub use events::{
+    AssignmentChanged, PermissionAttached, PermissionDetached, RoleAttached, RoleDetached,
+};
 pub use laravel::Result;
 pub use middleware::{MiddlewareKind, PermissionMiddleware};
 pub use models::{
     GrantModel, Identifier, Permission, PermissionKey, PermissionModel, Role, RoleModel, Subject,
 };
-pub use registrar::{PermissionConfig, PermissionRegistrar, Registrar};
+pub use permission_assignments::PermissionAssignments;
+pub use provider::service_provider;
+pub use registrar::{PermissionRegistrar, Registrar};
 pub use schema::{migrate, migrate_for};
 pub use scopes::{ModelRelations, Scope};
 pub use user::User;

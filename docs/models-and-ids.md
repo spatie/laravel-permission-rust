@@ -76,15 +76,23 @@ registrar.role(&role).await?.give_permission_to(permission.identifier()).await?;
 # Ok(()) }
 ```
 
-Bind `Registrar<AppRole>` in `.with_services`, use `PermissionMiddleware<Account, AppRole>` on
-routes, and register `register_commands::<Account, AppRole>`. Policies resolve that same
-registrar type. Give each database/model set its own cache key when sharing a store.
+Install `service_provider::<Account, AppRole>()` and use `PermissionMiddleware<Account, AppRole>` on
+routes. Policies resolve that same `Registrar<AppRole>` type.
+Give each database/model set its own cache key when sharing a store.
 
 `GrantModel::NAME`, `GUARD` and `RoleModel::TEAM` may point to differently named string columns.
 The primary key and table name come from native model metadata, including `#[key]` and
-`#[column("...")]`. Pivot names come from the model traits; their role and permission foreign
-columns are `role_id` and `permission_id`. Keep native relation attributes consistent with those
-names. Models and pivots must use the application's default connection for atomic transactions.
+`#[column("...")]`. Pivot table names come from the model traits. Override these `RoleModel`
+constants to select pivot columns:
+
+- `ROLE_PIVOT_KEY`, default `role_id`.
+- `PERMISSION_PIVOT_KEY`, default `permission_id`.
+- `MODEL_MORPH_KEY`, default `model_id`.
+- `TEAM_FOREIGN_KEY`, default `team_id`.
+
+Keep native relation attributes consistent with those names. Migrations, queries, bulk helpers,
+cleanup and events all use the same selection. Models and pivots must use the application's
+default connection for atomic transactions.
 
 Add extra columns or timestamps through `GrantModel::additional_columns(&mut Blueprint)`.
 For example, call `table.timestamps()` for native timestamp fields. The model's create methods
@@ -94,5 +102,6 @@ SQL query or direct native relation returns. The integration tests exercise rena
 extra fields, timestamps and scoped permission models for both UUID and ULID keys.
 
 Role/permission deletion is a hard delete with foreign-key cascades. The framework does not
-provide ORM soft deletes. Application-user deletion requires `delete_model_assignments` in the
-user's own deletion transaction because a polymorphic pivot cannot reference every user table.
+provide ORM soft deletes. The provider listens to native `Deleted<Account>` events and removes
+that account's polymorphic assignments in the deletion's transaction. Query deletes or muted
+model events skip lifecycle listeners; call `delete_model_assignments` explicitly for those paths.

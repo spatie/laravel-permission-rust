@@ -62,7 +62,16 @@ async fn edit(request: Request) -> laravel::Result<&'static str> {
 }
 ```
 
-Register the registrar with `.with_services`, as shown in the installation page. The policy's
+Install the package provider as shown in the installation page. The policy's
 `before` override applies only to that policy. Role/permission middleware remains an exact grant
 check and does not silently inherit a global super-admin bypass. The framework's `request.can`
 and the user's `Authorizable::can` accept these same typed methods.
+
+Required role/permission names are hidden in middleware errors by default. Opt in using
+`display_role_in_exception` or `display_permission_in_exception`. `RoleOrPermission` requires
+both flags before revealing its shared list, so enabling one never discloses the other kind.
+
+The framework has no Blade directives, Passport client-credential guard or Octane lifecycle.
+Use native policies, `RequestGuard`/`Authenticate::via`, and explicitly computed template data
+instead of package substitutes for those APIs. There are no package queue jobs to override;
+applications may attach native queued listeners to package events.

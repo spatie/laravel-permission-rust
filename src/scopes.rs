@@ -26,11 +26,42 @@ struct Link<K> {
 }
 
 impl<R: RoleModel> Registrar<R> {
+    /// Filter native application models by role membership in any selected team.
+    /// Direct permissions alone do not make a model a member of a team.
+    pub fn query_team<M: Model>(
+        &self,
+        guard: &str,
+        teams: impl IntoIterator<Item = impl ToString>,
+        without: bool,
+        query: Builder<M>,
+    ) -> Result<Builder<M>> {
+        if !self.config.teams {
+            return Err(crate::Error::TeamsNotEnabled.into());
+        }
+        let teams: Vec<_> = teams.into_iter().map(|id| id.to_string()).collect();
+        for team in &teams {
+            self.team(Some(team))?;
+        }
+        let roles = R::query()
+            .filter(R::GUARD.eq(guard))
+            .select_column(R::META.key);
+        let assigned = db::table(R::MODEL_ROLES)
+            .filter(
+                col("model_type").eq(M::META.morph)
+                    & col("guard_name").eq(guard)
+                    & col(R::TEAM_FOREIGN_KEY).is_in(teams)
+                    & col(R::ROLE_PIVOT_KEY).is_in(roles),
+            )
+            .select([R::MODEL_MORPH_KEY]);
+        let condition = M::META.key.is_in(assigned);
+        Ok(query.filter(if without { !condition } else { condition }))
+    }
+
     fn scoped_assignments<M: Model>(&self, scope: &Scope<'_>, table: &str) -> Result<Builder> {
         Ok(db::table(table).filter(
             col("model_type").eq(M::META.morph)
                 & col("guard_name").eq(scope.guard)
-                & col("team_id").eq(self.team(scope.team)?),
+                & col(R::TEAM_FOREIGN_KEY).eq(self.team(scope.team)?),
         ))
     }
 
@@ -52,8 +83,8 @@ impl<R: RoleModel> Registrar<R> {
         }
         let assigned = self
             .scoped_assignments::<M>(scope, R::MODEL_ROLES)?
-            .filter(col("role_id").is_in(ids))
-            .select(["model_id"]);
+            .filter(col(R::ROLE_PIVOT_KEY).is_in(ids))
+            .select([R::MODEL_MORPH_KEY]);
         let condition = M::META.key.is_in(assigned);
         Ok(query.filter(if without { !condition } else { condition }))
     }
@@ -70,8 +101,8 @@ impl<R: RoleModel> Registrar<R> {
             .select_column(R::META.key);
         let assigned = self
             .scoped_assignments::<M>(scope, R::MODEL_ROLES)?
-            .filter(col("role_id").is_in(roles))
-            .select(["model_id"]);
+            .filter(col(R::ROLE_PIVOT_KEY).is_in(roles))
+            .select([R::MODEL_MORPH_KEY]);
         Ok(query.filter(!M::META.key.is_in(assigned)))
     }
 
@@ -93,11 +124,11 @@ impl<R: RoleModel> Registrar<R> {
         }
         let direct = self
             .scoped_assignments::<M>(scope, R::Permission::MODEL_PERMISSIONS)?
-            .filter(col("permission_id").is_in(ids.clone()))
-            .select(["model_id"]);
+            .filter(col(R::PERMISSION_PIVOT_KEY).is_in(ids.clone()))
+            .select([R::MODEL_MORPH_KEY]);
         let role_ids = db::table(R::ROLE_PERMISSIONS)
-            .filter(col("permission_id").is_in(ids))
-            .select(["role_id"]);
+            .filter(col(R::PERMISSION_PIVOT_KEY).is_in(ids))
+            .select([R::ROLE_PIVOT_KEY]);
         let roles = R::query()
             .filter(
                 R::META.key.is_in(role_ids)
@@ -107,8 +138,8 @@ impl<R: RoleModel> Registrar<R> {
             .select_column(R::META.key);
         let inherited = self
             .scoped_assignments::<M>(scope, R::MODEL_ROLES)?
-            .filter(col("role_id").is_in(roles))
-            .select(["model_id"]);
+            .filter(col(R::ROLE_PIVOT_KEY).is_in(roles))
+            .select([R::MODEL_MORPH_KEY]);
         let condition = M::META.key.is_in(direct) | M::META.key.is_in(inherited);
         Ok(query.filter(if without { !condition } else { condition }))
     }
@@ -126,13 +157,16 @@ impl<R: RoleModel> Registrar<R> {
             .collect();
         let mut links = Vec::new();
         for (table, foreign) in [
-            (R::MODEL_ROLES, "role_id"),
-            (R::Permission::MODEL_PERMISSIONS, "permission_id"),
+            (R::MODEL_ROLES, R::ROLE_PIVOT_KEY),
+            (R::Permission::MODEL_PERMISSIONS, R::PERMISSION_PIVOT_KEY),
         ] {
             let rows: Vec<Link<R::Key>> = self
                 .scoped_assignments::<M>(scope, table)?
-                .filter(col("model_id").is_in(ids.clone()))
-                .select(("model_id", col(foreign).alias("grant_id")))
+                .filter(col(R::MODEL_MORPH_KEY).is_in(ids.clone()))
+                .select((
+                    col(R::MODEL_MORPH_KEY).alias("model_id"),
+                    col(foreign).alias("grant_id"),
+                ))
                 .get()
                 .await?;
             let mut by_model: BTreeMap<String, BTreeSet<R::Key>> = BTreeMap::new();

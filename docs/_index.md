@@ -7,7 +7,7 @@ branch: main
 
 # Permission integration
 
-Private documentation for the unpublished package using `laravel-rust` 0.1.0.
+Documentation for `spatie-laravel-permission`, using `laravel-rust` 0.1.0.
 
 - [Introduction](introduction.md)
 - [Install and connect the application](installation-laravel.md)

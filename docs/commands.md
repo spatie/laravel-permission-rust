@@ -5,9 +5,9 @@ weight: 6
 
 # Console commands
 
-Register `register_commands::<Account, Role>(commands)` in the application's `.with_commands`
-callback and bind `PermissionRegistrar` in `.with_services`, as shown in
-[installation](installation-laravel.md). `Account` is your real authenticatable model. The
+Install `service_provider::<Account, Role>()`, as shown in
+[installation](installation-laravel.md). It registers all five commands and the registrar.
+`Account` is your real authenticatable model. The
 assignment command looks it up in its native model table before writing a grant.
 
 Run commands through your Laravel application's executable:
@@ -37,7 +37,8 @@ catalog; authorization checks always read live grants.
 
 All commands use Laravel's command runner, argument validation, help and exit codes. Use
 `permission:create-role --help`, for example, to inspect its arguments. For application-owned
-role models, register `register_commands::<Account, AppRole>` and bind `Registrar<AppRole>`.
+role models, install `service_provider::<Account, AppRole>()`. For manual registration,
+`register_commands::<Account, AppRole>` remains available; bind the matching `Registrar<AppRole>`.
 
 Enable teams in configuration before migrating a new application. The package migration
 already includes team columns; no separate team-upgrade command is needed.

@@ -1,6 +1,7 @@
 use crate::{Error, GrantModel, Identifier, Registrar, Result, RoleModel, Subject};
 use laravel::db::{self, col};
 use laravel::model::Model;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Operations on a persisted role, using its native permission relation and user pivots.
 #[derive(Debug)]
@@ -56,6 +57,80 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             .await
     }
 
+    pub async fn has_permission_to(
+        &self,
+        permission: impl Into<Identifier<R::Key>>,
+    ) -> Result<bool> {
+        let role = self.persisted().await?;
+        let permission = permission.into();
+        if self.registrar.config.enable_wildcard_permission {
+            let name = match permission {
+                Identifier::Name(name) => name,
+                identifier => self
+                    .registrar
+                    .find_permission(identifier, role.grant_guard())
+                    .await?
+                    .grant_name()
+                    .to_owned(),
+            };
+            self.registrar.config.wildcard.validate(&name)?;
+            let ids = db::table(R::ROLE_PERMISSIONS)
+                .filter(col(R::ROLE_PIVOT_KEY).eq(role.grant_key()))
+                .select([R::PERMISSION_PIVOT_KEY]);
+            let assigned = R::Permission::query()
+                .filter(
+                    R::Permission::META.key.is_in(ids)
+                        & R::Permission::GUARD.eq(role.grant_guard()),
+                )
+                .get()
+                .await?;
+            for assigned in assigned {
+                if self
+                    .registrar
+                    .config
+                    .wildcard
+                    .implies(assigned.grant_name(), &name)?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        let permission = self
+            .registrar
+            .find_permission(permission, role.grant_guard())
+            .await?;
+        Ok(self
+            .permissions()
+            .await?
+            .iter()
+            .any(|assigned| assigned.grant_key() == permission.grant_key()))
+    }
+
+    pub async fn has_any_permission(
+        &self,
+        permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
+    ) -> Result<bool> {
+        for permission in permissions {
+            if self.has_permission_to(permission).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub async fn has_all_permissions(
+        &self,
+        permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
+    ) -> Result<bool> {
+        for permission in permissions {
+            if !self.has_permission_to(permission).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub async fn give_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
@@ -67,26 +142,11 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
-        let permissions: Vec<_> = permissions.into_iter().map(Into::into).collect();
-        db::transaction(async |_| {
-            let role = self.persisted().await?;
-            for permission in permissions {
-                let permission = self
-                    .registrar
-                    .find_permission(permission, role.grant_guard())
-                    .await?;
-                if !role
-                    .permission_relation()
-                    .query()
-                    .filter(R::Permission::META.key.eq(permission.grant_key()))
-                    .exists()
-                    .await?
-                {
-                    role.permission_relation().attach(permission).await?;
-                }
-            }
-            Ok(())
-        })
+        self.change_permissions(
+            permissions.into_iter().map(Into::into).collect(),
+            false,
+            false,
+        )
         .await
     }
 
@@ -94,31 +154,66 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         &self,
         permission: impl Into<Identifier<R::Key>>,
     ) -> Result<()> {
-        let role = self.persisted().await?;
-        let permission = self
-            .registrar
-            .find_permission(permission, role.grant_guard())
-            .await?;
-        role.permission_relation().detach(permission).await?;
-        Ok(())
+        self.change_permissions(vec![permission.into()], false, true)
+            .await
     }
 
     pub async fn sync_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
-        let permissions: Vec<_> = permissions.into_iter().map(Into::into).collect();
+        self.change_permissions(
+            permissions.into_iter().map(Into::into).collect(),
+            true,
+            false,
+        )
+        .await
+    }
+
+    async fn change_permissions(
+        &self,
+        permissions: Vec<Identifier<R::Key>>,
+        sync: bool,
+        remove: bool,
+    ) -> Result<()> {
         db::transaction(async |_| {
             let role = self.persisted().await?;
-            let mut models = Vec::new();
+            let existing: BTreeMap<_, _> = self
+                .permissions()
+                .await?
+                .into_iter()
+                .map(|permission| (permission.grant_key(), permission))
+                .collect();
+            let before: BTreeSet<_> = existing.keys().cloned().collect();
+            let mut desired = if sync { BTreeMap::new() } else { existing };
             for permission in permissions {
-                models.push(
-                    self.registrar
-                        .find_permission(permission, role.grant_guard())
-                        .await?,
-                );
+                let permission = self
+                    .registrar
+                    .find_permission(permission, role.grant_guard())
+                    .await?;
+                let id = permission.grant_key();
+                if remove {
+                    desired.remove(&id);
+                } else {
+                    desired.insert(id, permission);
+                }
             }
-            role.permission_relation().sync(models).await?;
+            let after: BTreeSet<_> = desired.keys().cloned().collect();
+            role.permission_relation()
+                .sync(desired.into_values().collect::<Vec<_>>())
+                .await?;
+            if self.registrar.config.events_enabled {
+                let mut subject = Subject::new(R::META.morph, role.grant_key(), role.grant_guard());
+                subject.team_id =
+                    (!R::TEAM.get(&role).is_empty()).then(|| R::TEAM.get(&role).clone());
+                crate::events::changed(
+                    subject,
+                    "permission_id",
+                    after.difference(&before).cloned().collect(),
+                    before.difference(&after).cloned().collect(),
+                )
+                .await?;
+            }
             Ok(())
         })
         .await
@@ -126,9 +221,9 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
 
     fn assignments(&self, team: Option<&str>) -> Result<db::Builder> {
         Ok(db::table(R::MODEL_ROLES).filter(
-            col("role_id").eq(self.role.grant_key())
+            col(R::ROLE_PIVOT_KEY).eq(self.role.grant_key())
                 & col("guard_name").eq(self.role.grant_guard())
-                & col("team_id").eq(self.registrar.team(team)?),
+                & col(R::TEAM_FOREIGN_KEY).eq(self.registrar.team(team)?),
         ))
     }
 
@@ -137,8 +232,13 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         let assignments: Vec<Assignment> = self
             .assignments(team)?
             .filter(col("model_type").eq(model_type))
-            .select(["model_type", "model_id", "guard_name", "team_id"])
-            .order_by("model_id")
+            .select((
+                "model_type",
+                col(R::MODEL_MORPH_KEY).alias("model_id"),
+                "guard_name",
+                col(R::TEAM_FOREIGN_KEY).alias("team_id"),
+            ))
+            .order_by(R::MODEL_MORPH_KEY)
             .get()
             .await?;
         Ok(assignments.into_iter().map(Assignment::subject).collect())
@@ -202,7 +302,12 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             self.assign_to_models(subjects).await?;
             let existing: Vec<Assignment> = self
                 .assignments(team)?
-                .select(["model_type", "model_id", "guard_name", "team_id"])
+                .select((
+                    "model_type",
+                    col(R::MODEL_MORPH_KEY).alias("model_id"),
+                    "guard_name",
+                    col(R::TEAM_FOREIGN_KEY).alias("team_id"),
+                ))
                 .get()
                 .await?;
             for assignment in existing {

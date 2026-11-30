@@ -17,6 +17,5 @@ and [custom models and IDs](models-and-ids.md) cover administrative and applicat
 Authorization reads persisted grants on each check. See [cache and events](cache-and-events.md)
 for transaction behavior and [integration tests](testing.md) for the tested database and HTTP setup.
 
-These are private docs for an unpublished package using `laravel-rust` 0.1.0 and Rust 1.99+.
-Keep the repository and docs private. The individual guides describe runtime limitations;
-only SQLite is currently tested.
+The package uses `laravel-rust` 0.1.0 and Rust 1.99+. Install from Git; nothing is published to
+crates.io. Only SQLite is currently tested.

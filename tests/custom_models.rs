@@ -4,7 +4,7 @@ use laravel::{
     db::{self, Builder, schema::Blueprint},
     hash::{Password, PasswordHash},
     http::Json,
-    model::{self, BelongsToMany, Column, ManyToMany, create, model},
+    model::{self, BelongsToMany, Column, ManyToMany, Model, create, model},
     testing::prelude::*,
     time::Timestamp,
 };
@@ -40,7 +40,7 @@ macro_rules! custom_models {
                 pub label: String,
                 pub created_at: Timestamp,
                 pub updated_at: Timestamp,
-                #[belongs_to_many(table = $join, foreign_join_key = "role_id", related_join_key = "permission_id")]
+                #[belongs_to_many(table = $join, foreign_join_key = "role_ref", related_join_key = "permission_ref")]
                 pub permissions: BelongsToMany<Permission>,
             }
 
@@ -51,7 +51,7 @@ macro_rules! custom_models {
                 pub title: String,
                 pub namespace: String,
                 pub enabled: bool,
-                #[belongs_to_many(table = $join, foreign_join_key = "permission_id", related_join_key = "role_id")]
+                #[belongs_to_many(table = $join, foreign_join_key = "permission_ref", related_join_key = "role_ref")]
                 pub roles: BelongsToMany<Role>,
             }
 
@@ -70,6 +70,10 @@ macro_rules! custom_models {
                 const TEAM: Column<Self, String> = Self::tenant;
                 const MODEL_ROLES: &'static str = $model_roles;
                 const ROLE_PERMISSIONS: &'static str = $join;
+                const ROLE_PIVOT_KEY: &'static str = "role_ref";
+                const PERMISSION_PIVOT_KEY: &'static str = "permission_ref";
+                const MODEL_MORPH_KEY: &'static str = "account_ref";
+                const TEAM_FOREIGN_KEY: &'static str = "team_ref";
                 async fn create_role(name: &str, guard: &str, team: &str) -> laravel::Result<Self> {
                     create!(Role { title: name, namespace: guard, tenant: team, label: "Custom role" }).await
                 }
@@ -114,15 +118,14 @@ macro_rules! custom_models {
                 }).await
             }
 
-            #[tokio::test]
+            #[laravel::test]
             async fn native_custom_models_keys_commands_scopes_and_authenticated_requests() -> laravel::Result<()> {
                 let directory = tempfile::tempdir()?;
                 let app = Application::configure().for_testing(directory.path())
                     .with_env("DB_CONNECTION", "sqlite")
                     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
-                    .with_services(|services| { services.instance(Registrar::<Role>::default()); })
+                    .with_providers(|providers| { providers.add(spatie_permission::service_provider::<Account, Role>()); })
                     .with_migrations(migrations())
-                    .with_commands(|commands, _| { spatie_permission::register_commands::<Account, Role>(commands); })
                     .with_auth(|auth, _| { auth.session::<model::Users<Account>>(); })
                     .with_routing(|routing, _| { routing.web(|route| {
                         route.post("/login", login);
@@ -156,9 +159,17 @@ macro_rules! custom_models {
                     assert!(loaded[0].permissions.is_empty());
                     let disabled = create!(Permission { title: "disabled", namespace: "web", enabled: false }).await?;
                     role.permissions().attach(&disabled).await?;
+                    registrar.role(&role).await?.give_permission_to(edit.identifier()).await?;
+                    assert_eq!(role.permissions().query().get().await?.len(), 2);
                     let account = Account::query().find_or_fail(id).await?;
                     assert!(!registrar.for_model(&account)?.check_permission_to("disabled").await?);
                     assert_eq!(registrar.for_model(&account)?.get_all_permissions().await?.len(), 1);
+                    let wildcard = Registrar::<Role>::new(spatie_permission::PermissionConfig {
+                        enable_wildcard_permission: true,
+                        ..Default::default()
+                    })?;
+                    assert!(wildcard.role(&role).await?.has_permission_to("edit").await?);
+                    assert!(!wildcard.role(&role).await?.has_permission_to("disabled").await?);
                     registrar.role(&role).await?.sync_permissions(Vec::<Identifier<Key>>::new()).await?;
                     Ok::<_, laravel::Error>(())
                 }).await?;
@@ -166,11 +177,16 @@ macro_rules! custom_models {
                 app.scope(async || {
                     let registrar = Registrar::<Role>::default();
                     let account = Account::query().find_or_fail(id).await?;
-                    registrar.for_model(&account)?.give_permission_to("edit").await?;
                     let edit = registrar.find_permission("edit", "web").await?;
+                    let assignments = registrar.permission(&edit).await?;
+                    assignments.assign_to_model_ids([id], Account::META.morph, None).await?;
+                    assert_eq!(assignments.models(Account::META.morph, None).await?[0].id, id.to_string());
+                    assert!(registrar.for_model(&account)?.has_direct_permission(edit.identifier()).await?);
                     registrar.delete_permission(&edit).await?;
                     assert!(!registrar.for_model(&account)?.check_permission_to("edit").await?);
                     app.assert_database_empty($model_permissions).await;
+                    account.delete().await?;
+                    app.assert_database_empty($model_roles).await;
                     Ok::<_, laravel::Error>(())
                 }).await
             }

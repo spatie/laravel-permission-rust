@@ -32,24 +32,29 @@ pub async fn migrate_for<R: RoleModel>(tx: &mut AnyTransaction<'_>) -> laravel::
         .await?;
     tx.schema()
         .create(R::ROLE_PERMISSIONS, |table| {
-            R::Key::column(table, "role_id", false);
-            R::Key::column(table, "permission_id", false);
+            R::Key::column(table, R::ROLE_PIVOT_KEY, false);
+            R::Key::column(table, R::PERMISSION_PIVOT_KEY, false);
             table
-                .foreign(["role_id"])
+                .foreign([R::ROLE_PIVOT_KEY])
                 .references(R::META.table, [R::META.key.name()])
                 .cascade_on_delete();
             table
-                .foreign(["permission_id"])
+                .foreign([R::PERMISSION_PIVOT_KEY])
                 .references(R::Permission::META.table, [R::Permission::META.key.name()])
                 .cascade_on_delete();
-            table.unique(["role_id", "permission_id"]);
+            table.unique([R::ROLE_PIVOT_KEY, R::PERMISSION_PIVOT_KEY]);
         })
         .await?;
     for (name, foreign, parent, key) in [
-        (R::MODEL_ROLES, "role_id", R::META.table, R::META.key.name()),
+        (
+            R::MODEL_ROLES,
+            R::ROLE_PIVOT_KEY,
+            R::META.table,
+            R::META.key.name(),
+        ),
         (
             R::Permission::MODEL_PERMISSIONS,
-            "permission_id",
+            R::PERMISSION_PIVOT_KEY,
             R::Permission::META.table,
             R::Permission::META.key.name(),
         ),
@@ -62,11 +67,22 @@ pub async fn migrate_for<R: RoleModel>(tx: &mut AnyTransaction<'_>) -> laravel::
                     .references(parent, [key])
                     .cascade_on_delete();
                 table.string("model_type");
-                table.string("model_id");
+                table.string(R::MODEL_MORPH_KEY);
                 table.string("guard_name");
-                table.string("team_id");
-                table.unique([foreign, "model_type", "model_id", "guard_name", "team_id"]);
-                table.index(["model_type", "model_id", "guard_name", "team_id"]);
+                table.string(R::TEAM_FOREIGN_KEY);
+                table.unique([
+                    foreign,
+                    "model_type",
+                    R::MODEL_MORPH_KEY,
+                    "guard_name",
+                    R::TEAM_FOREIGN_KEY,
+                ]);
+                table.index([
+                    "model_type",
+                    R::MODEL_MORPH_KEY,
+                    "guard_name",
+                    R::TEAM_FOREIGN_KEY,
+                ]);
             })
             .await?;
     }

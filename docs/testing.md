@@ -17,6 +17,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 cargo audit --deny warnings
 ```
 
+All integration tests use `#[laravel::test]` and the framework's test runtime.
 `tests/support/mod.rs` creates a fresh real framework application per test and a temporary
 file-backed SQLite database. `tests/migrations` registers the package migration plus a real
 authenticatable account table. The fixture executes the framework's `migrate` console command;
@@ -39,6 +40,17 @@ Bulk assignment tests cover multiple morph types and rollback when one subject i
 tables and columns, custom primary-key names, extra fields, timestamps, scoped permission
 queries, native inverse relations, console assignment and password/session-authenticated HTTP.
 Both model sets use registered migrations against fresh file-backed SQLite databases.
+
+`tests/features.rs` uses `#[laravel::test]`, native `refresh_database`, in-memory SQLite and
+`event::fake()`. PHP-derived cases cover unknown-role denials, direct-only checks, role checks,
+bulk permission sync, custom wildcards and deep matching boundaries, custom team-model queries,
+native account-deletion cleanup and rollback. Provider tests exercise environment defaults,
+application config/container overrides and named cache-store isolation. Custom-model tests
+also rename every pivot column and exercise provider-registered commands and deletion listeners.
+
+The package does not write files or dispatch jobs, so storage and queue fakes are not needed.
+Assignment event tests use the framework fake; real listener and commit behavior remain covered
+by the file-backed integration suite. HTTP tests also verify default-hidden and opt-in error names.
 
 The HTTP suite uses Laravel's in-process request testing API. It executes web middleware,
 routing, database-backed user loading, sessions and error handling without opening a TCP socket.

@@ -80,6 +80,10 @@ pub trait RoleModel: GrantModel {
     const TEAM: Column<Self, String>;
     const MODEL_ROLES: &'static str = "model_has_roles";
     const ROLE_PERMISSIONS: &'static str = "role_has_permissions";
+    const ROLE_PIVOT_KEY: &'static str = "role_id";
+    const PERMISSION_PIVOT_KEY: &'static str = "permission_id";
+    const MODEL_MORPH_KEY: &'static str = "model_id";
+    const TEAM_FOREIGN_KEY: &'static str = "team_id";
     fn create_role(
         name: &str,
         guard: &str,

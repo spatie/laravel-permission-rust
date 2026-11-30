@@ -1,11 +1,11 @@
 use crate::{Error, Result};
 
-pub trait Wildcard: Send + Sync {
+pub trait Wildcard: std::fmt::Debug + Send + Sync {
     fn validate(&self, permission: &str) -> Result<()>;
     fn implies(&self, assigned: &str, requested: &str) -> Result<bool>;
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct WildcardPermission;
 
 impl Wildcard for WildcardPermission {

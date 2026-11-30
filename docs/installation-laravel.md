@@ -5,15 +5,15 @@ weight: 2
 
 # Install and connect the application
 
-Use the dependencies and migration in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md). Rust 1.99+ is required by
-the framework. Nothing is published from this repository.
+Use the Git dependency and migration in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
+Rust 1.99+ is required by the framework. The crate is not published to crates.io.
 
 Your account model must implement Laravel's `Model` and `Authenticatable`. Use the framework
 derive and real provider. This is the same setup the integration tests use:
 
 ```rust,no_run
 use laravel::{Application, auth::{Authenticatable, RememberToken}, hash::PasswordHash, model::{self, model}};
-use spatie_permission::PermissionRegistrar;
+use spatie_permission::{PermissionConfig, Role, service_provider};
 
 #[model(table = "accounts")]
 #[derive(Authenticatable)]
@@ -27,11 +27,13 @@ pub struct Account {
 }
 
 let app = Application::configure()
-    .with_services(|services| { services.instance(PermissionRegistrar::default()); })
-    .with_auth(|auth, _| { auth.session::<model::Users<Account>>(); })
-    .with_commands(|commands, _| {
-        spatie_permission::register_commands::<Account, spatie_permission::Role>(commands);
+    .with_providers(|providers| { providers.add(service_provider::<Account, Role>()); })
+    .with_config(|config, _| {
+        let mut permissions = config.section::<PermissionConfig>().clone();
+        permissions.teams = true;
+        config.set(permissions);
     })
+    .with_auth(|auth, _| { auth.session::<model::Users<Account>>(); })
     .create();
 ```
 
@@ -48,3 +50,24 @@ registrar's constructor.
 The default models use integer role and permission keys. For application-owned models, UUIDs,
 ULIDs, custom columns or timestamps, see [custom models and IDs](models-and-ids.md). Use the same
 model selection for the registrar, migration, commands and middleware.
+
+## Configuration
+
+The provider reads `PermissionConfig` through Laravel's `Env` parser. Invalid booleans or
+durations fail application startup. Application `.with_config` callbacks run after provider
+defaults; application `.with_services` bindings may replace `Registrar<Role>` entirely.
+
+- `PERMISSION_GUARD`: default namespace, `web`.
+- `PERMISSION_TEAMS`: enable team contexts, `false`.
+- `PERMISSION_WILDCARD`: enable wildcard checks, `false`.
+- `PERMISSION_EVENTS`: dispatch assignment events, `false`.
+- `PERMISSION_DISPLAY_PERMISSION` and `PERMISSION_DISPLAY_ROLE`: include required names in
+  middleware denials, both `false` to avoid disclosing application abilities.
+- `PERMISSION_CACHE_KEY`: permission-name catalog key, `spatie.permission.names`.
+- `PERMISSION_CACHE_SECONDS`: catalog TTL in seconds, `86400`.
+- `PERMISSION_CACHE_STORE`: named Laravel cache store, unset or `default` uses the application default.
+
+Select models with provider generics and native model traits, not runtime class-name strings.
+Set `PermissionConfig::wildcard` to an `Arc<dyn Wildcard>` for custom interpretation.
+The provider does not create a user model, register authentication, run migrations or install
+middleware implicitly. Use one selected registrar type consistently throughout the application.
