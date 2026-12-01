@@ -10,10 +10,10 @@ to build SQLite. The lockfile is committed; CI must use `--locked`.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --all-targets --locked
-cargo test --doc --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-targets --all-features --locked
+cargo test --doc --all-features --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 cargo audit --deny warnings
 ```
 
@@ -58,3 +58,12 @@ It does not use `acting_as` or inject a principal into a substitute request type
 
 CI runs formatting, warning-free Clippy, tests and rustdoc on stable Linux/macOS/Windows, plus
 Rust 1.99 and dependency audit jobs on Linux. Other database backends are not tested.
+
+- Missing public documentation and missing `Debug` implementations are warnings, denied in CI.
+- Selected Clippy pedantic checks cover ownership, reference-counted clones and statement style.
+  Scalar-key builders accept values intentionally so calls such as `.team(17)` stay concise.
+- `cargo test --doc` discovers every Markdown guide recursively. Database examples use a
+  temporary SQLite database and execute the package migrations and operations they demonstrate.
+- `cargo package --list --locked` lists the included sources, guides and migration fixtures.
+  Full `cargo package` verification is unavailable while package-tools is a Git-only dependency.
+  Keep `publish = false`; use the Git installation shown in the README.

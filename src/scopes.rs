@@ -5,15 +5,21 @@ use laravel::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Guard and team context for native model queries.
 #[derive(Debug, Clone, Copy)]
 pub struct Scope<'a> {
+    /// Authorization namespace.
     pub guard: &'a str,
+    /// Trusted team context, or `None` for the global context.
     pub team: Option<&'a str>,
 }
 
+/// A native model with its batch-loaded, context-scoped grants.
 #[derive(Debug)]
 pub struct ModelRelations<M, R: RoleModel = Role> {
+    /// The application model selected by the supplied query.
     pub model: M,
+    /// Assigned roles visible in the guard and team context.
     pub roles: Vec<R>,
     /// Direct permissions; inherited permissions remain available through the roles.
     pub permissions: Vec<R::Permission>,
@@ -89,6 +95,7 @@ impl<R: RoleModel> Registrar<R> {
         Ok(query.filter(if without { !condition } else { condition }))
     }
 
+    /// Select models without any visible role in the guard and team context.
     pub fn query_without_roles<M: Model>(
         &self,
         scope: &Scope<'_>,

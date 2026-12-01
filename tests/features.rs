@@ -1,3 +1,5 @@
+//! Provider configuration, assignment events, teams and custom wildcard behavior.
+
 use laravel::{
     Application, cache,
     config::cache::StoreConfig,
@@ -6,14 +8,14 @@ use laravel::{
     testing::MakesConsoleRequests,
 };
 use spatie_permission::{
-    AssignmentChanged, Error, PermissionAttached, PermissionConfig, PermissionDetached,
+    AssignmentChanged, PermissionAttached, PermissionConfig, PermissionDetached,
     PermissionRegistrar, Role, RoleAttached, RoleDetached, Subject, Wildcard, WildcardPermission,
 };
 use std::sync::Arc;
 
 #[model(table = "accounts")]
 #[derive(laravel::auth::Authenticatable)]
-pub struct Account {
+struct Account {
     pub id: i64,
     pub email: String,
     #[serde(skip)]
@@ -69,7 +71,7 @@ async fn native_account_deletion_cleans_all_teams_and_rolls_back_with_the_accoun
     let result: laravel::Result<()> = db::transaction(async |_| {
         account.clone().delete().await?;
         assert!(user.for_team(3)?.roles().await?.is_empty());
-        Err(Error::Invalid("rollback".into()).into())
+        Err(laravel::Error::msg("rollback"))
     })
     .await;
     assert!(result.is_err());
@@ -283,7 +285,7 @@ async fn role_checks_and_events_use_the_selected_registrar_and_commit_boundaries
         .assert_dispatched_times::<RoleDetached>(1);
     let failed: laravel::Result<()> = db::transaction(async |_| {
         role.give_permission_to(&edit).await?;
-        Err(Error::Invalid("rollback".into()).into())
+        Err(laravel::Error::msg("rollback"))
     })
     .await;
     assert!(failed.is_err());

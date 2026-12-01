@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Document the public API and enforce documentation, `Debug` and selected pedantic ownership lints.
+- Replace `Error::Invalid(String)` with `EmptyField`, `ExpectedRole`, `ExpectedPermission`,
+  `TeamDoesNotMatch` and `UserDoesNotExist`. Domain errors remain downcastable from Laravel errors.
+- Use explicit internal assignment modes and group role convenience operations with role assignments.
+- Execute database examples in README/guides and discover guide doctests recursively.
+- Avoid repeated membership queries and identifier clones during exact-role checks.
 - Rename the Cargo package to `spatie-laravel-permission`, keeping the `spatie_permission` import.
 - Add a package-tools service provider, environment-backed config, named cache stores and
   application overrides.

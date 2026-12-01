@@ -14,7 +14,7 @@ factories must supply their own keys.
 This example uses UUIDs and different model, table and pivot names. These are native `#[model]`
 structs, with native typed columns and many-to-many relations:
 
-```rust,no_run
+```rust
 use laravel::{db::Builder, model::{model, create, BelongsToMany, Column, ManyToMany}, str::Uuid};
 use spatie_permission::{GrantModel, PermissionModel, RoleModel, Registrar};
 
@@ -68,12 +68,24 @@ async fn migration(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<
     spatie_permission::migrate_for::<AppRole>(tx).await
 }
 
-# async fn example() -> laravel::Result<()> {
+# fn main() -> laravel::Result<()> {
+# tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+# let directory = tempfile::tempdir()?;
+# let app = laravel::Application::configure().for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .create();
+# app.scope(async || {
+# laravel::db::transaction(async |tx| migration(tx).await).await?;
 let registrar = Registrar::<AppRole>::default();
 let role = registrar.create_role("writer", "web", None).await?;
 let permission = registrar.create_permission("edit articles", "web").await?;
 registrar.role(&role).await?.give_permission_to(permission.identifier()).await?;
-# Ok(()) }
+# assert!(registrar.role(&role).await?.has_permission_to("edit articles").await?);
+# Ok::<_, laravel::Error>(())
+# }).await
+# })
+# }
 ```
 
 Install `service_provider::<Account, AppRole>()` and use `PermissionMiddleware<Account, AppRole>` on

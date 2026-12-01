@@ -11,7 +11,7 @@ Rust 1.99+ is required by the framework. The crate is not published to crates.io
 Your account model must implement Laravel's `Model` and `Authenticatable`. Use the framework
 derive and real provider. This is the same setup the integration tests use:
 
-```rust,no_run
+```rust
 use laravel::{Application, auth::{Authenticatable, RememberToken}, hash::PasswordHash, model::{self, model}};
 use spatie_permission::{PermissionConfig, Role, service_provider};
 
@@ -26,7 +26,9 @@ pub struct Account {
     pub remember_token: Option<RememberToken>,
 }
 
+# let directory = tempfile::tempdir().unwrap();
 let app = Application::configure()
+#     .for_testing(directory.path())
     .with_providers(|providers| { providers.add(service_provider::<Account, Role>()); })
     .with_config(|config, _| {
         let mut permissions = config.section::<PermissionConfig>().clone();
@@ -35,6 +37,7 @@ let app = Application::configure()
     })
     .with_auth(|auth, _| { auth.session::<model::Users<Account>>(); })
     .create();
+# assert!(app.config().section::<PermissionConfig>().teams);
 ```
 
 Create your `accounts` table in its own registered migration, with an ID, unique email,

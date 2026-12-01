@@ -1,3 +1,5 @@
+//! Public model extension points exercised with UUID and ULID keys.
+
 use laravel::{
     Application,
     auth::{Auth, Authenticatable, Authenticate, RememberToken},

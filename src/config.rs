@@ -5,14 +5,21 @@ use std::{sync::Arc, time::Duration};
 /// Typed application configuration. Model selection belongs to `Registrar<R>`.
 #[derive(Debug, Clone)]
 pub struct PermissionConfig {
+    /// Namespace used by `Registrar::for_model` and commands without a guard argument.
     pub default_guard: String,
+    /// Enable team-scoped authorization contexts. Disabled by default.
     pub teams: bool,
+    /// Interpret permission names using the configured wildcard matcher.
     pub enable_wildcard_permission: bool,
+    /// Dispatch assignment deltas after the surrounding transaction commits.
     pub events_enabled: bool,
+    /// Reveal required permission names in middleware denials. Disabled by default.
     pub display_permission_in_exception: bool,
+    /// Reveal required role names in middleware denials. Disabled by default.
     pub display_role_in_exception: bool,
     /// Namespace this key per application/database when sharing a cache store.
     pub cache_key: String,
+    /// Catalog lifetime, one day by default. Authorization decisions are never cached.
     pub cache_expiration: Duration,
     /// `None` selects the application's default Laravel cache store.
     pub cache_store: Option<String>,
@@ -54,13 +61,16 @@ impl PermissionConfig {
                 .unwrap_or(defaults.events_enabled),
             display_permission_in_exception: env
                 .get("PERMISSION_DISPLAY_PERMISSION")
-                .unwrap_or(false),
-            display_role_in_exception: env.get("PERMISSION_DISPLAY_ROLE").unwrap_or(false),
+                .unwrap_or(defaults.display_permission_in_exception),
+            display_role_in_exception: env
+                .get("PERMISSION_DISPLAY_ROLE")
+                .unwrap_or(defaults.display_role_in_exception),
             cache_key: env
                 .get("PERMISSION_CACHE_KEY")
                 .unwrap_or(defaults.cache_key),
             cache_expiration: Duration::from_secs(
-                env.get("PERMISSION_CACHE_SECONDS").unwrap_or(86400),
+                env.get("PERMISSION_CACHE_SECONDS")
+                    .unwrap_or(defaults.cache_expiration.as_secs()),
             ),
             cache_store: env.get("PERMISSION_CACHE_STORE"),
             wildcard: defaults.wildcard,

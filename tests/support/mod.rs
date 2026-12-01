@@ -61,8 +61,7 @@ async fn edit(request: Request) -> laravel::Result<&'static str> {
 }
 
 pub fn application(directory: &TempDir, config: PermissionConfig) -> Application {
-    let registrar = PermissionRegistrar::new(config.clone()).unwrap();
-    let middleware_registrar = registrar.clone();
+    let middleware_registrar = PermissionRegistrar::new(config.clone()).unwrap();
     Application::configure()
         .for_testing(directory.path())
         .with_env("DB_CONNECTION", "sqlite")
@@ -80,7 +79,7 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
             >());
         })
         .with_config(move |sections, _| {
-            sections.set(config.clone());
+            sections.set(config);
         })
         .with_services(|services| {
             services.instance(Audit::default());

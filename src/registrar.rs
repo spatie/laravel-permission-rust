@@ -12,6 +12,7 @@ pub struct Registrar<R: RoleModel> {
     model: PhantomData<fn() -> R>,
 }
 
+/// Registrar using the supplied integer-keyed role and permission models.
 pub type PermissionRegistrar = Registrar<Role>;
 
 impl<R: RoleModel> Default for Registrar<R> {
@@ -24,21 +25,26 @@ impl<R: RoleModel> Default for Registrar<R> {
 }
 
 impl<R: RoleModel> Registrar<R> {
+    /// Validate configuration without opening a connection or running migrations.
     pub fn new(config: PermissionConfig) -> Result<Self> {
-        validate(&config.default_guard, &config.cache_key)?;
+        non_empty(&config.default_guard, "default guard")?;
+        non_empty(&config.cache_key, "cache key")?;
         Ok(Self {
             config,
             model: PhantomData,
         })
     }
 
+    /// Read the immutable configuration shared by this registrar's contexts.
     pub fn config(&self) -> &PermissionConfig {
         &self.config
     }
 
+    /// Validate a trusted subject. This does not authenticate it or check user existence.
     pub fn user(&self, subject: Subject) -> Result<User<'_, R>> {
-        validate(&subject.model_type, &subject.id)?;
-        validate(&subject.guard, "guard")?;
+        non_empty(&subject.model_type, "model type")?;
+        non_empty(&subject.id, "model ID")?;
+        non_empty(&subject.guard, "guard")?;
         self.team(subject.team_id.as_deref())?;
         Ok(User {
             registrar: self,
@@ -46,6 +52,7 @@ impl<R: RoleModel> Registrar<R> {
         })
     }
 
+    /// Use an authenticated model's morph alias and key with the default guard.
     pub fn for_model<M: Model + Authenticatable>(&self, model: &M) -> Result<User<'_, R>>
     where
         M::Id: ToString,
@@ -58,13 +65,15 @@ impl<R: RoleModel> Registrar<R> {
             return Err(Error::TeamsNotEnabled.into());
         }
         if team == Some("") {
-            return Err(Error::Invalid("team ID must not be empty".into()).into());
+            return Err(Error::EmptyField("team ID").into());
         }
         Ok(team.unwrap_or(""))
     }
 
+    /// Persist a permission and invalidate the catalog after commit. Duplicates error.
     pub async fn create_permission(&self, name: &str, guard: &str) -> Result<R::Permission> {
-        validate(name, guard)?;
+        non_empty(name, "name")?;
+        non_empty(guard, "guard")?;
         if self.config.enable_wildcard_permission {
             self.config.wildcard.validate(name)?;
         }
@@ -73,12 +82,15 @@ impl<R: RoleModel> Registrar<R> {
         Ok(permission)
     }
 
+    /// Persist a role. `None` creates a global role; duplicates error.
     pub async fn create_role(&self, name: &str, guard: &str, team: Option<&str>) -> Result<R> {
-        validate(name, guard)?;
+        non_empty(name, "name")?;
+        non_empty(guard, "guard")?;
         let team_id = self.team(team)?;
         R::create_role(name, guard, team_id).await
     }
 
+    /// Return the existing permission, creating it only when lookup reports absence.
     pub async fn find_or_create_permission(
         &self,
         name: &str,
@@ -97,6 +109,7 @@ impl<R: RoleModel> Registrar<R> {
         }
     }
 
+    /// Return a visible role or create it. Team-specific roles take precedence over global roles.
     pub async fn find_or_create_role(
         &self,
         name: &str,
@@ -116,6 +129,7 @@ impl<R: RoleModel> Registrar<R> {
         }
     }
 
+    /// Reload a permission in the selected guard, or return a typed missing/guard error.
     pub async fn find_permission(
         &self,
         identifier: impl Into<Identifier<R::Key>>,
@@ -131,7 +145,7 @@ impl<R: RoleModel> Registrar<R> {
                 query.filter(R::Permission::META.key.eq(id.clone()))
             }
             Identifier::Role { .. } => {
-                return Err(Error::Invalid("expected a permission".into()).into());
+                return Err(Error::ExpectedPermission.into());
             }
         };
         query.first().await?.ok_or_else(|| {
@@ -139,6 +153,7 @@ impl<R: RoleModel> Registrar<R> {
         })
     }
 
+    /// Reload a visible role, preferring the selected team's role over a global namesake.
     pub async fn find_role(
         &self,
         identifier: impl Into<Identifier<R::Key>>,
@@ -156,7 +171,7 @@ impl<R: RoleModel> Registrar<R> {
                 query.filter(R::META.key.eq(id.clone()))
             }
             Identifier::Permission { .. } => {
-                return Err(Error::Invalid("expected a role".into()).into());
+                return Err(Error::ExpectedRole.into());
             }
         };
         // Prefer a team-specific role when a global role shares its name.
@@ -167,6 +182,7 @@ impl<R: RoleModel> Registrar<R> {
             .ok_or_else(|| Error::RoleDoesNotExist(format!("{identifier:?}"), guard.into()).into())
     }
 
+    /// Hard-delete a permission, cascade its grants and invalidate the catalog after commit.
     pub async fn delete_permission(&self, permission: &R::Permission) -> Result<()> {
         R::Permission::query()
             .filter(R::Permission::META.key.eq(permission.grant_key()))
@@ -175,6 +191,7 @@ impl<R: RoleModel> Registrar<R> {
         self.forget_cached_permissions().await
     }
 
+    /// Hard-delete a role and cascade its assignments and permission links.
     pub async fn delete_role(&self, role: &R) -> Result<()> {
         R::query()
             .filter(R::META.key.eq(role.grant_key()))
@@ -265,9 +282,9 @@ pub(crate) fn guard_matches(given: &str, expected: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate(name: &str, guard: &str) -> Result<()> {
-    if name.trim().is_empty() || guard.trim().is_empty() {
-        return Err(Error::Invalid("name, identity and guard must not be empty".into()).into());
+fn non_empty(value: &str, field: &'static str) -> Result<()> {
+    if value.trim().is_empty() {
+        return Err(Error::EmptyField(field).into());
     }
     Ok(())
 }

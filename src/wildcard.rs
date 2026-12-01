@@ -1,10 +1,14 @@
 use crate::{Error, Result};
 
+/// Extension point for validating and matching permission names.
 pub trait Wildcard: std::fmt::Debug + Send + Sync {
+    /// Reject a malformed name before it is stored or checked.
     fn validate(&self, permission: &str) -> Result<()>;
+    /// Whether an assigned grant covers the requested ability; errors propagate to callers.
     fn implies(&self, assigned: &str, requested: &str) -> Result<bool>;
 }
 
+/// Dot-separated prefix matcher with comma alternatives and `*` components.
 #[derive(Debug, Default)]
 pub struct WildcardPermission;
 

@@ -5,10 +5,18 @@ weight: 3
 
 # Roles and permissions
 
-```rust,no_run
+```rust
 use spatie_permission::{Identifier, PermissionConfig, PermissionRegistrar, Subject};
 
-# async fn example() -> laravel::Result<()> {
+# fn main() -> laravel::Result<()> {
+# tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+# let directory = tempfile::tempdir()?;
+# let app = laravel::Application::configure().for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .create();
+# app.scope(async || {
+# laravel::db::transaction(async |tx| spatie_permission::migrate(tx).await).await?;
 let registrar = PermissionRegistrar::new(PermissionConfig { teams: true, ..Default::default() })?;
 let edit = registrar.create_permission("edit articles", "web").await?;
 let writer = registrar.create_role("writer", "web", Some("17")).await?;
@@ -27,13 +35,18 @@ assert!(user.has_permission_to(&edit).await?); // Still inherited from writer.
 registrar.role(&writer).await?.revoke_permission_to(&edit).await?;
 assert!(!user.has_permission_to(&edit).await?);
 user.sync_roles(Vec::<Identifier>::new()).await?;
-# Ok(()) }
+# Ok::<_, laravel::Error>(())
+# }).await
+# })
+# }
 ```
 
-Role/Permission arguments are reloaded. Integers are IDs; strings, including `"123"`, are names.
-An unknown permission errors in `has_permission_to`; `check_permission_to` returns false only for
-that expected missing-permission case. It does not swallow database errors. Sync resolves every
-input before changing assignments and runs in a native transaction/savepoint.
+- Role/Permission arguments are reloaded. Integers are IDs; strings, including `"123"`, are names.
+- An unknown permission errors in `has_permission_to`; `check_permission_to` returns false only
+  for that missing-permission case. It does not swallow database errors.
+- Sync resolves every input before changing assignments and runs in a native transaction/savepoint.
+- Empty any-checks return false, empty all-checks return true, and exact-role checks compare
+  distinct role identities without depending on input order.
 
 Unknown role names return false from role predicates. Assignment still requires an existing role.
 `get_permission_names`, `has_any_direct_permission` and `has_all_direct_permissions` inspect direct

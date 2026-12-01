@@ -6,16 +6,21 @@ use laravel::{
 };
 use std::marker::PhantomData;
 
+/// Predicate applied to the authenticated user's grants. Names within a predicate are ORed.
 #[derive(Debug, Clone, Copy)]
 pub enum MiddlewareKind {
+    /// Require any listed role.
     Role,
+    /// Require any listed direct or inherited permission.
     Permission,
+    /// Require any listed role or permission.
     RoleOrPermission,
 }
 
 /// Install after Laravel's `Authenticate` (or `Authenticate::via`). This never authenticates
 /// a user from a caller-supplied ID or from a header itself.
 #[derive(Debug, Clone)]
+#[must_use]
 pub struct PermissionMiddleware<U, R: RoleModel = Role> {
     registrar: Registrar<R>,
     names: Vec<String>,
@@ -26,6 +31,7 @@ pub struct PermissionMiddleware<U, R: RoleModel = Role> {
 }
 
 impl<U, R: RoleModel> PermissionMiddleware<U, R> {
+    /// Use the registrar's default guard. An empty name list denies every user.
     pub fn new(
         registrar: Registrar<R>,
         kind: MiddlewareKind,
@@ -49,6 +55,10 @@ impl<U, R: RoleModel> PermissionMiddleware<U, R> {
     }
 
     /// Use only a team the application has validated for this route.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Accept scalar keys and borrowed strings in fluent calls"
+    )]
     pub fn team(mut self, team: impl ToString) -> Self {
         self.team = Some(team.to_string());
         self
@@ -71,14 +81,14 @@ where
             if matches!(
                 self.kind,
                 MiddlewareKind::Role | MiddlewareKind::RoleOrPermission
-            ) && user.has_role(name.clone()).await?
+            ) && user.has_role(name.as_str()).await?
             {
                 return Ok(next.run(request).await);
             }
             if matches!(
                 self.kind,
                 MiddlewareKind::Permission | MiddlewareKind::RoleOrPermission
-            ) && user.check_permission_to(name.clone()).await?
+            ) && user.check_permission_to(name.as_str()).await?
             {
                 return Ok(next.run(request).await);
             }

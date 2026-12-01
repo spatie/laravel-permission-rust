@@ -1,3 +1,5 @@
+//! Authenticated HTTP requests through Laravel sessions, middleware and policies.
+
 mod support;
 
 use laravel::testing::prelude::*;

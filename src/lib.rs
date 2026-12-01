@@ -2,6 +2,19 @@
 //!
 //! All database operations run in the current Laravel application context. See the README
 //! for migration registration and authenticated route middleware.
+//!
+//! Package errors retain their type inside [`laravel::Error`]. Database, cache and listener
+//! failures propagate unchanged; after-commit failures cannot undo committed grants.
+//!
+//! ```
+//! use spatie_permission::{Error, PermissionConfig, PermissionRegistrar};
+//!
+//! let error = PermissionRegistrar::new(PermissionConfig {
+//!     default_guard: String::new(),
+//!     ..Default::default()
+//! }).unwrap_err();
+//! assert!(matches!(error.downcast_ref::<Error>(), Some(Error::EmptyField("default guard"))));
+//! ```
 mod assignments;
 mod commands;
 mod config;
@@ -41,14 +54,5 @@ pub use wildcard::{Wildcard, WildcardPermission};
 mod documentation {
     #[doc = include_str!("../README.md")]
     mod readme {}
-    #[doc = include_str!("../docs/installation-laravel.md")]
-    mod installation {}
-    #[doc = include_str!("../docs/basic-usage.md")]
-    mod usage {}
-    #[doc = include_str!("../docs/authorization.md")]
-    mod authorization {}
-    #[doc = include_str!("../docs/models-and-ids.md")]
-    mod models {}
-    #[doc = include_str!("../docs/querying-users.md")]
-    mod querying {}
+    include!(concat!(env!("OUT_DIR"), "/documentation.rs"));
 }

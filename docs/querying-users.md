@@ -9,34 +9,59 @@ Scopes accept a real Laravel `Builder<Account>` and return a builder. Existing f
 ordering, limits and pagination stay on that builder. Morph identity comes from the account
 model's metadata, while the scope supplies the guard and team.
 
-```rust,no_run
+```rust
 use laravel::model::model;
 use spatie_permission::{PermissionRegistrar, Scope, Subject};
 # #[model(table = "accounts")] pub struct Account { pub id: i64, pub email: String }
 
-# async fn example() -> laravel::Result<()> {
+# fn main() -> laravel::Result<()> {
+# tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+# let directory = tempfile::tempdir()?;
+# let app = laravel::Application::configure().for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .create();
+# app.scope(async || {
+# laravel::db::transaction(async |tx| {
+#     spatie_permission::migrate(tx).await?;
+#     tx.schema().create("accounts", |table| { table.id(); table.string("email"); }).await
+# }).await?;
 let registrar = PermissionRegistrar::default();
 let scope = Scope { guard: "web", team: None };
+# let account = laravel::model::create!(Account { email: "writer@example.test" }).await?;
+# let writer = registrar.create_role("writer", "web", None).await?;
+# let edit = registrar.create_permission("edit articles", "web").await?;
+# registrar.role(&writer).await?.give_permission_to(&edit).await?;
+# registrar.user(Subject::new("account", account.id, "web"))?.assign_role(&writer).await?;
 
 let writers = registrar.query_role(
     &scope, &["writer".into()], false, Account::query(),
 ).await?.order_by(Account::email).limit(20).get().await?;
+# assert_eq!(writers.len(), 1);
+# assert_eq!(writers[0].id, account.id);
 
 let editors = registrar.query_permission(
     &scope, &["edit articles".into()], false, Account::query(),
 ).await?.filter(Account::email.ends_with("@example.test")).get().await?;
+# assert_eq!(editors.len(), 1);
+# assert_eq!(editors[0].id, account.id);
 
 let without_roles = registrar.query_without_roles(&scope, Account::query())?.get().await?;
 let loaded = registrar.models_with_relations(&scope, Account::query()).await?;
+# assert!(without_roles.is_empty());
+# assert_eq!(loaded[0].roles[0].id, writer.id);
 
 let writer = registrar.find_role("writer", "web", None).await?;
 let assignments = registrar.role(&writer).await?;
 assignments.assign_to_model_ids([42, 81], "account", None).await?;
 let desired = Subject::new("account", 81, "web");
-assignments.sync_models(&[desired.clone()], None).await?;
+assignments.sync_models(std::slice::from_ref(&desired), None).await?;
 assert_eq!(assignments.models("account", None).await?.len(), 1);
 assignments.remove_from_models(&[desired]).await?;
-# Ok(()) }
+# Ok::<_, laravel::Error>(())
+# }).await
+# })
+# }
 ```
 
 `query_role` and `query_permission` match any supplied role or permission. Set `without` to

@@ -1,3 +1,5 @@
+//! Public API checks against real migrations, models, transactions and cache stores.
+
 mod support;
 
 use laravel::{db, model::update, testing::prelude::*};
@@ -45,6 +47,13 @@ async fn real_migrations_models_relations_and_database_persistence() -> laravel:
         assert!(!user.has_all_roles(["writer", "reviewer"]).await?);
         assert!(user.has_exact_roles(["writer", "writer"]).await?);
         assert!(!user.has_exact_roles(["writer", "reviewer"]).await?);
+        user.assign_role("reviewer").await?;
+        assert!(
+            user.has_exact_roles(["reviewer", "writer", "reviewer"])
+                .await?
+        );
+        assert!(!user.has_exact_roles(["writer"]).await?);
+        user.remove_role("reviewer").await?;
         assert_eq!(user.get_role_names().await?, ["writer"]);
         assert_eq!(user.get_all_permissions().await?.len(), 1);
         user.revoke_permission_to(&edit).await?;
@@ -326,11 +335,43 @@ async fn native_deletion_cascades_and_disallowed_contexts_are_rejected() -> lara
                 .user(Subject::new("account", 1, "web").for_team(17))
                 .is_err()
         );
-        assert!(registrar.user(Subject::new("", 1, "web")).is_err());
-        assert!(registrar.create_role(" ", "web", None).await.is_err());
+        for (subject, field) in [
+            (Subject::new("", 1, "web"), "model type"),
+            (Subject::new("account", " \t", "web"), "model ID"),
+            (Subject::new("account", 1, ""), "guard"),
+        ] {
+            assert_eq!(
+                registrar.user(subject).unwrap_err().downcast_ref::<Error>(),
+                Some(&Error::EmptyField(field)),
+            );
+        }
+        assert_eq!(
+            registrar
+                .create_role(" ", "web", None)
+                .await
+                .unwrap_err()
+                .downcast_ref::<Error>(),
+            Some(&Error::EmptyField("name")),
+        );
         let model = account("cascade@example.test", false).await?;
         let role = registrar.create_role("writer", "web", None).await?;
         let permission = registrar.create_permission("edit", "web").await?;
+        assert_eq!(
+            registrar
+                .find_role(&permission, "web", None)
+                .await
+                .unwrap_err()
+                .downcast_ref::<Error>(),
+            Some(&Error::ExpectedRole),
+        );
+        assert_eq!(
+            registrar
+                .find_permission(&role, "web")
+                .await
+                .unwrap_err()
+                .downcast_ref::<Error>(),
+            Some(&Error::ExpectedPermission),
+        );
         role.give_permission_to(&permission).await?;
         let user = registrar.for_model(&model)?;
         user.assign_role(&role).await?;

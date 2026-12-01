@@ -132,7 +132,7 @@ where
         let account: U = query
             .first()
             .await?
-            .ok_or_else(|| Error::Invalid(format!("User with ID {} not found.", self.user_id)))?;
+            .ok_or_else(|| Error::UserDoesNotExist(self.user_id.clone()))?;
         let mut subject = Subject::for_model(&account, guard);
         subject.team_id = self.team_id;
         db::transaction(async |_| {

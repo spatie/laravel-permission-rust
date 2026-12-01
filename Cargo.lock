@@ -3154,6 +3154,7 @@ dependencies = [
  "spatie-laravel-package-tools",
  "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

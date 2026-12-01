@@ -10,6 +10,7 @@ pub struct PermissionAssignments<'a, R: RoleModel> {
 }
 
 impl<R: RoleModel> Registrar<R> {
+    /// Reload a permission and return its direct model-assignment operations.
     pub async fn permission(
         &self,
         permission: &R::Permission,
@@ -24,6 +25,7 @@ impl<R: RoleModel> Registrar<R> {
 }
 
 impl<R: RoleModel> PermissionAssignments<'_, R> {
+    /// List directly assigned subjects of one morph type and team, ordered by model ID.
     pub async fn models(&self, model_type: &str, team: Option<&str>) -> Result<Vec<Subject>> {
         self.registrar.permission(&self.permission).await?;
         let assignments: Vec<Assignment> = db::table(R::Permission::MODEL_PERMISSIONS)
@@ -45,6 +47,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
         Ok(assignments.into_iter().map(Assignment::subject).collect())
     }
 
+    /// Grant to trusted model IDs atomically, without checking model existence.
     pub async fn assign_to_model_ids(
         &self,
         ids: impl IntoIterator<Item = impl ToString>,
@@ -62,6 +65,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
         self.assign_to_models(&subjects).await
     }
 
+    /// Grant directly to trusted subjects atomically. Every subject guard must match.
     pub async fn assign_to_models(&self, subjects: &[Subject]) -> Result<()> {
         db::transaction(async |_| {
             for subject in subjects {
@@ -75,6 +79,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
         .await
     }
 
+    /// Revoke direct grants atomically without changing inherited permissions.
     pub async fn remove_from_models(&self, subjects: &[Subject]) -> Result<()> {
         db::transaction(async |_| {
             for subject in subjects {
@@ -93,10 +98,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
         let team = self.registrar.team(team)?;
         for subject in subjects {
             if subject.team_id.as_deref().unwrap_or("") != team {
-                return Err(crate::Error::Invalid(
-                    "sync models must belong to the selected team".into(),
-                )
-                .into());
+                return Err(crate::Error::TeamDoesNotMatch.into());
             }
         }
         db::transaction(async |_| {

@@ -1,7 +1,5 @@
-use crate::{
-    GrantModel, Identifier, Permission, PermissionModel, PermissionRegistrar, Registrar, Result,
-    Role, RoleModel, Subject,
-};
+use crate::assignments::Change;
+use crate::{GrantModel, Identifier, PermissionModel, Registrar, Result, Role, RoleModel, Subject};
 use laravel::db::{self, Builder, col};
 use laravel::model::Model;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,10 +12,12 @@ pub struct User<'a, R: RoleModel = Role> {
 }
 
 impl<R: RoleModel> User<'_, R> {
+    /// Borrow the identity and guard/team context used by every check and mutation.
     pub fn subject(&self) -> &Subject {
         &self.subject
     }
 
+    /// Create another context for a trusted team without changing this context.
     pub fn for_team(&self, team: impl ToString) -> Result<User<'_, R>> {
         self.registrar.user(self.subject.clone().for_team(team))
     }
@@ -31,6 +31,7 @@ impl<R: RoleModel> User<'_, R> {
         )
     }
 
+    /// Load visible assigned roles in primary-key order.
     pub async fn roles(&self) -> Result<Vec<R>> {
         let ids: Vec<R::Key> = self
             .assignments(R::MODEL_ROLES)
@@ -70,6 +71,7 @@ impl<R: RoleModel> User<'_, R> {
         })
     }
 
+    /// Load direct grants only, in primary-key order.
     pub async fn get_direct_permissions(&self) -> Result<Vec<R::Permission>> {
         let ids: Vec<R::Key> = self
             .assignments(R::Permission::MODEL_PERMISSIONS)
@@ -85,6 +87,7 @@ impl<R: RoleModel> User<'_, R> {
             .await
     }
 
+    /// Load distinct inherited grants only, in primary-key order.
     pub async fn get_permissions_via_roles(&self) -> Result<Vec<R::Permission>> {
         let roles: Vec<_> = self
             .roles()
@@ -107,6 +110,7 @@ impl<R: RoleModel> User<'_, R> {
             .await
     }
 
+    /// Load the union of direct and inherited grants, deduplicated in primary-key order.
     pub async fn get_all_permissions(&self) -> Result<Vec<R::Permission>> {
         let mut permissions = BTreeMap::new();
         for permission in self
@@ -120,6 +124,7 @@ impl<R: RoleModel> User<'_, R> {
         Ok(permissions.into_values().collect())
     }
 
+    /// Check role membership. Unknown roles deny; guard and database failures propagate.
     pub async fn has_role(&self, role: impl Into<Identifier<R::Key>>) -> Result<bool> {
         let role = match self
             .registrar
@@ -142,6 +147,7 @@ impl<R: RoleModel> User<'_, R> {
             .await
     }
 
+    /// Load assigned role names in primary-key order.
     pub async fn get_role_names(&self) -> Result<Vec<String>> {
         Ok(self
             .roles()
@@ -151,6 +157,7 @@ impl<R: RoleModel> User<'_, R> {
             .collect())
     }
 
+    /// Check any role, returning false for an empty input.
     pub async fn has_any_role(
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -163,6 +170,7 @@ impl<R: RoleModel> User<'_, R> {
         Ok(false)
     }
 
+    /// Check every role, returning true for an empty input.
     pub async fn has_all_roles(
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -175,32 +183,44 @@ impl<R: RoleModel> User<'_, R> {
         Ok(true)
     }
 
+    /// Check that the distinct requested roles equal the assigned roles, ignoring order.
     pub async fn has_exact_roles(
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<bool> {
-        let mut desired = BTreeSet::new();
-        for role in roles {
-            let role = role.into();
-            if !self.has_role(role.clone()).await? {
-                return Ok(false);
-            }
-            desired.insert(
-                self.registrar
-                    .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
-                    .await?
-                    .grant_key(),
-            );
-        }
-        Ok(self
+        let assigned: BTreeSet<_> = self
             .roles()
             .await?
-            .into_iter()
-            .map(|role| role.grant_key())
-            .collect::<BTreeSet<_>>()
-            == desired)
+            .iter()
+            .map(GrantModel::grant_key)
+            .collect();
+        let mut desired = BTreeSet::new();
+        for role in roles {
+            let role = match self
+                .registrar
+                .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
+                .await
+            {
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<crate::Error>(),
+                        Some(crate::Error::RoleDoesNotExist(..))
+                    ) =>
+                {
+                    return Ok(false);
+                }
+                result => result?,
+            };
+            let key = role.grant_key();
+            if !assigned.contains(&key) {
+                return Ok(false);
+            }
+            desired.insert(key);
+        }
+        Ok(assigned == desired)
     }
 
+    /// Check any direct or inherited ability. Unknown names deny; an empty input returns false.
     pub async fn has_any_permission(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -213,6 +233,7 @@ impl<R: RoleModel> User<'_, R> {
         Ok(false)
     }
 
+    /// Check all direct or inherited abilities. Unknown names deny; an empty input returns true.
     pub async fn has_all_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -225,6 +246,7 @@ impl<R: RoleModel> User<'_, R> {
         Ok(true)
     }
 
+    /// Check a direct grant only. Unknown permissions error; wildcards are not expanded.
     pub async fn has_direct_permission(
         &self,
         permission: impl Into<Identifier<R::Key>>,
@@ -249,6 +271,7 @@ impl<R: RoleModel> User<'_, R> {
             .collect())
     }
 
+    /// Check any direct grant. An empty input returns false; unknown permissions error.
     pub async fn has_any_direct_permission(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -261,6 +284,7 @@ impl<R: RoleModel> User<'_, R> {
         Ok(false)
     }
 
+    /// Check all direct grants. An empty input returns true; unknown permissions error.
     pub async fn has_all_direct_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -273,6 +297,8 @@ impl<R: RoleModel> User<'_, R> {
         Ok(true)
     }
 
+    /// Check direct or inherited grants, expanding wildcards when enabled.
+    /// Unknown exact permissions error; wildcard requests need not have a persisted row.
     pub async fn has_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
@@ -330,32 +356,31 @@ impl<R: RoleModel> User<'_, R> {
         }
     }
 
+    /// Attach a persisted role idempotently in this guard and team context.
     pub async fn assign_role(&self, role: impl Into<Identifier<R::Key>>) -> Result<()> {
         self.assign_roles([role.into()]).await
     }
+    /// Attach roles atomically, retaining existing assignments.
     pub async fn assign_roles(
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
-        self.change_roles(roles.into_iter().map(Into::into).collect(), false, false)
+        self.change_roles(roles.into_iter().map(Into::into).collect(), Change::Attach)
             .await
     }
+    /// Atomically replace this context's roles. An empty input clears them.
     pub async fn sync_roles(
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
-        self.change_roles(roles.into_iter().map(Into::into).collect(), true, false)
+        self.change_roles(roles.into_iter().map(Into::into).collect(), Change::Sync)
             .await
     }
+    /// Detach a persisted role, leaving other roles and teams untouched.
     pub async fn remove_role(&self, role: impl Into<Identifier<R::Key>>) -> Result<()> {
-        self.change_roles(vec![role.into()], false, true).await
+        self.change_roles(vec![role.into()], Change::Detach).await
     }
-    async fn change_roles(
-        &self,
-        roles: Vec<Identifier<R::Key>>,
-        sync: bool,
-        remove: bool,
-    ) -> Result<()> {
+    async fn change_roles(&self, roles: Vec<Identifier<R::Key>>, change: Change) -> Result<()> {
         db::transaction(async |_| {
             let mut ids = Vec::new();
             for role in roles {
@@ -366,52 +391,53 @@ impl<R: RoleModel> User<'_, R> {
                         .grant_key(),
                 );
             }
-            self.change(R::MODEL_ROLES, R::ROLE_PIVOT_KEY, ids, sync, remove)
+            self.change(R::MODEL_ROLES, R::ROLE_PIVOT_KEY, ids, change)
                 .await
         })
         .await
     }
 
+    /// Attach a direct permission idempotently, validating the persisted guard.
     pub async fn give_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
     ) -> Result<()> {
         self.give_permissions_to([permission.into()]).await
     }
+    /// Attach direct permissions atomically, retaining existing grants.
     pub async fn give_permissions_to(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
         self.change_permissions(
             permissions.into_iter().map(Into::into).collect(),
-            false,
-            false,
+            Change::Attach,
         )
         .await
     }
+    /// Atomically replace direct permissions. Role-inherited grants remain untouched.
     pub async fn sync_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
         self.change_permissions(
             permissions.into_iter().map(Into::into).collect(),
-            true,
-            false,
+            Change::Sync,
         )
         .await
     }
+    /// Detach a direct grant without changing role-inherited permissions.
     pub async fn revoke_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
     ) -> Result<()> {
-        self.change_permissions(vec![permission.into()], false, true)
+        self.change_permissions(vec![permission.into()], Change::Detach)
             .await
     }
     async fn change_permissions(
         &self,
         permissions: Vec<Identifier<R::Key>>,
-        sync: bool,
-        remove: bool,
+        change: Change,
     ) -> Result<()> {
         db::transaction(async |_| {
             let mut ids = Vec::new();
@@ -427,8 +453,7 @@ impl<R: RoleModel> User<'_, R> {
                 R::Permission::MODEL_PERMISSIONS,
                 R::PERMISSION_PIVOT_KEY,
                 ids,
-                sync,
-                remove,
+                change,
             )
             .await
         })
@@ -440,8 +465,7 @@ impl<R: RoleModel> User<'_, R> {
         table: &str,
         foreign: &'static str,
         ids: Vec<R::Key>,
-        sync: bool,
-        remove: bool,
+        change: Change,
     ) -> Result<()> {
         let before: BTreeSet<R::Key> = if self.registrar.config.events_enabled {
             self.assignments(table)
@@ -452,11 +476,11 @@ impl<R: RoleModel> User<'_, R> {
         } else {
             BTreeSet::new()
         };
-        if sync {
+        if change == Change::Sync {
             self.assignments(table).delete().await?;
         }
         for id in ids {
-            if remove {
+            if change == Change::Detach {
                 self.assignments(table)
                     .filter(col(foreign).eq(id))
                     .delete()
@@ -492,47 +516,5 @@ impl<R: RoleModel> User<'_, R> {
             crate::events::changed(self.subject.clone(), relation, attached, detached).await?;
         }
         Ok(())
-    }
-}
-
-impl Role {
-    /// Grant through Laravel's actual many-to-many relation, checking both persisted guards.
-    pub async fn give_permission_to(&self, permission: &Permission) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .give_permission_to(permission)
-            .await
-    }
-
-    pub async fn give_permissions_to(
-        &self,
-        permissions: impl IntoIterator<Item = impl Into<Identifier>>,
-    ) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .give_permissions_to(permissions)
-            .await
-    }
-
-    pub async fn revoke_permission_to(&self, permission: &Permission) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .revoke_permission_to(permission)
-            .await
-    }
-
-    pub async fn sync_permissions(&self, permissions: &[Permission]) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .sync_permissions(permissions.iter())
-            .await
     }
 }

@@ -1,11 +1,10 @@
-# Roles and permissions
+# Associate users with roles and permissions
 
 Roles and permissions for `laravel-rust` **0.1.0**. Requires Rust **1.99+**.
 Install from Git; this crate is not published to crates.io.
 
-`Role` and `Permission` are Laravel models;
-their relations, queries, migrations, cache store, authentication and middleware run on the
-published framework. No framework source is vendored or patched.
+`Role` and `Permission` are Laravel models. Use their native relations and queries alongside
+guard-aware assignment helpers, authenticated middleware and policies.
 
 ## Install
 
@@ -29,7 +28,7 @@ Register your migrations with
 
 Register the package provider with your account and role models:
 
-```rust,no_run
+```rust
 # use laravel::{Application, auth::{Authenticatable, RememberToken}, hash::PasswordHash, model::model};
 # #[model(table = "accounts")] #[derive(Authenticatable)]
 # pub struct Account {
@@ -61,10 +60,19 @@ application. See the [installation example](docs/installation-laravel.md) for a 
 
 Run these operations inside an application handler or `app.scope(async || { ... })`.
 
-```no_run
+```rust
 use spatie_permission::{PermissionRegistrar, Subject};
 
-# async fn example() -> laravel::Result<()> {
+# fn main() -> laravel::Result<()> {
+# tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+# let directory = tempfile::tempdir()?;
+# let app = laravel::Application::configure().for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .with_services(|services| { services.instance(PermissionRegistrar::default()); })
+#     .create();
+# app.scope(async || {
+# laravel::db::transaction(async |tx| spatie_permission::migrate(tx).await).await?;
 let registrar = laravel::resolve::<PermissionRegistrar>().await?;
 let writer = registrar.create_role("writer", "web", None).await?;
 let edit = registrar.create_permission("edit articles", "web").await?;
@@ -74,7 +82,10 @@ let user = registrar.user(Subject::new("account", 42, "web"))?;
 user.assign_role(&writer).await?;
 assert!(user.has_permission_to("edit articles").await?);
 assert_eq!(writer.permissions().query().get().await?.len(), 1);
-# Ok(()) }
+# Ok::<_, laravel::Error>(())
+# }).await
+# })
+# }
 ```
 
 Prefer `registrar.for_model(&authenticated_account)?` when you have an authenticated model.
@@ -87,14 +98,24 @@ See [installation and HTTP integration](docs/installation-laravel.md),
 [console commands](docs/commands.md), [custom models and IDs](docs/models-and-ids.md),
 [cache and events](docs/cache-and-events.md), and [tests](docs/testing.md).
 
+## Handle errors
+
+- Package operations return Laravel's `Result` so database and cache failures keep their source.
+- Use `error.downcast_ref::<spatie_permission::Error>()` to inspect domain failures such as
+  `GuardDoesNotMatch`, `EmptyField`, `ExpectedRole` or `TeamDoesNotMatch`.
+- `has_permission_to` errors for unknown exact permissions; `check_permission_to` denies only
+  that missing-permission case. Both propagate infrastructure failures.
+- Commit callbacks cannot undo a committed write. A cache reset or listener error after commit
+  must not be treated as proof that the grant was rolled back.
+
 ## Verification
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --all-targets --locked
-cargo test --doc --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-targets --all-features --locked
+cargo test --doc --all-features --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 cargo audit --deny warnings
 ```
 

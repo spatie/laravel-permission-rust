@@ -1,4 +1,7 @@
-use crate::{Error, GrantModel, Identifier, Registrar, Result, RoleModel, Subject};
+use crate::{
+    Error, GrantModel, Identifier, Permission, PermissionRegistrar, Registrar, Result, Role,
+    RoleModel, Subject,
+};
 use laravel::db::{self, col};
 use laravel::model::Model;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,6 +11,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct RoleAssignments<'a, R: RoleModel> {
     registrar: &'a Registrar<R>,
     role: R,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Change {
+    Attach,
+    Detach,
+    Sync,
 }
 
 #[derive(db::FromRow)]
@@ -30,6 +40,7 @@ impl Assignment {
 }
 
 impl<R: RoleModel> Registrar<R> {
+    /// Reload a role and return its permission and model-assignment operations.
     pub async fn role(&self, role: &R) -> Result<RoleAssignments<'_, R>> {
         let persisted = R::query()
             .filter(R::META.key.eq(role.grant_key()))
@@ -48,6 +59,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         Ok(self.registrar.role(&self.role).await?.role)
     }
 
+    /// Load permissions through the role's native relation, rechecking the persisted role.
     pub async fn permissions(&self) -> Result<Vec<R::Permission>> {
         self.persisted()
             .await?
@@ -57,6 +69,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             .await
     }
 
+    /// Check a persisted permission or wildcard ability. Unknown exact permissions error.
     pub async fn has_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
@@ -107,6 +120,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             .any(|assigned| assigned.grant_key() == permission.grant_key()))
     }
 
+    /// Check whether any permission is granted. An empty input returns false.
     pub async fn has_any_permission(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -119,6 +133,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         Ok(false)
     }
 
+    /// Check whether every permission is granted. An empty input returns true.
     pub async fn has_all_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
@@ -131,6 +146,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         Ok(true)
     }
 
+    /// Attach a permission idempotently, validating its persisted guard.
     pub async fn give_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
@@ -138,34 +154,35 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         self.give_permissions_to([permission.into()]).await
     }
 
+    /// Attach permissions atomically, retaining existing grants.
     pub async fn give_permissions_to(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
         self.change_permissions(
             permissions.into_iter().map(Into::into).collect(),
-            false,
-            false,
+            Change::Attach,
         )
         .await
     }
 
+    /// Detach an existing permission without changing other grants.
     pub async fn revoke_permission_to(
         &self,
         permission: impl Into<Identifier<R::Key>>,
     ) -> Result<()> {
-        self.change_permissions(vec![permission.into()], false, true)
+        self.change_permissions(vec![permission.into()], Change::Detach)
             .await
     }
 
+    /// Atomically replace permissions. An empty input removes all grants.
     pub async fn sync_permissions(
         &self,
         permissions: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<()> {
         self.change_permissions(
             permissions.into_iter().map(Into::into).collect(),
-            true,
-            false,
+            Change::Sync,
         )
         .await
     }
@@ -173,8 +190,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
     async fn change_permissions(
         &self,
         permissions: Vec<Identifier<R::Key>>,
-        sync: bool,
-        remove: bool,
+        change: Change,
     ) -> Result<()> {
         db::transaction(async |_| {
             let role = self.persisted().await?;
@@ -185,14 +201,18 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                 .map(|permission| (permission.grant_key(), permission))
                 .collect();
             let before: BTreeSet<_> = existing.keys().cloned().collect();
-            let mut desired = if sync { BTreeMap::new() } else { existing };
+            let mut desired = if change == Change::Sync {
+                BTreeMap::new()
+            } else {
+                existing
+            };
             for permission in permissions {
                 let permission = self
                     .registrar
                     .find_permission(permission, role.grant_guard())
                     .await?;
                 let id = permission.grant_key();
-                if remove {
+                if change == Change::Detach {
                     desired.remove(&id);
                 } else {
                     desired.insert(id, permission);
@@ -227,6 +247,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         ))
     }
 
+    /// List assigned subjects of one morph type in the selected team, ordered by model ID.
     pub async fn models(&self, model_type: &str, team: Option<&str>) -> Result<Vec<Subject>> {
         self.persisted().await?;
         let assignments: Vec<Assignment> = self
@@ -244,6 +265,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         Ok(assignments.into_iter().map(Assignment::subject).collect())
     }
 
+    /// Attach this role to trusted model IDs in one team, without checking model existence.
     pub async fn assign_to_model_ids(
         &self,
         ids: impl IntoIterator<Item = impl ToString>,
@@ -261,6 +283,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         self.assign_to_models(&subjects).await
     }
 
+    /// Attach this role to trusted subjects atomically. All guards must match.
     pub async fn assign_to_models(&self, subjects: &[Subject]) -> Result<()> {
         db::transaction(async |_| {
             for subject in subjects {
@@ -274,6 +297,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         .await
     }
 
+    /// Detach this role from the selected subjects atomically, leaving other roles untouched.
     pub async fn remove_from_models(&self, subjects: &[Subject]) -> Result<()> {
         db::transaction(async |_| {
             for subject in subjects {
@@ -293,9 +317,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         self.registrar.team(team)?;
         for subject in subjects {
             if subject.team_id.as_deref() != team {
-                return Err(
-                    Error::Invalid("sync models must belong to the selected team".into()).into(),
-                );
+                return Err(Error::TeamDoesNotMatch.into());
             }
         }
         db::transaction(async |_| {
@@ -324,5 +346,50 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             Ok(())
         })
         .await
+    }
+}
+
+impl Role {
+    /// Grant through Laravel's actual many-to-many relation, checking both persisted guards.
+    pub async fn give_permission_to(&self, permission: &Permission) -> Result<()> {
+        laravel::resolve::<PermissionRegistrar>()
+            .await?
+            .role(self)
+            .await?
+            .give_permission_to(permission)
+            .await
+    }
+
+    /// Attach permissions using the application's configured default-model registrar.
+    pub async fn give_permissions_to(
+        &self,
+        permissions: impl IntoIterator<Item = impl Into<Identifier>>,
+    ) -> Result<()> {
+        laravel::resolve::<PermissionRegistrar>()
+            .await?
+            .role(self)
+            .await?
+            .give_permissions_to(permissions)
+            .await
+    }
+
+    /// Detach a permission using the application's configured default-model registrar.
+    pub async fn revoke_permission_to(&self, permission: &Permission) -> Result<()> {
+        laravel::resolve::<PermissionRegistrar>()
+            .await?
+            .role(self)
+            .await?
+            .revoke_permission_to(permission)
+            .await
+    }
+
+    /// Replace permissions using the application's configured default-model registrar.
+    pub async fn sync_permissions(&self, permissions: &[Permission]) -> Result<()> {
+        laravel::resolve::<PermissionRegistrar>()
+            .await?
+            .role(self)
+            .await?
+            .sync_permissions(permissions.iter())
+            .await
     }
 }

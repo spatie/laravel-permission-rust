@@ -12,6 +12,7 @@ documentation = "https://github.com/spatie/laravel-permission-rust/tree/main/doc
 readme = "README.md"
 keywords = ["spatie", "permissions", "roles"]
 categories = ["authentication"]
+include = ["/src/", "/tests/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
 
 [lib]
 name = "spatie_permission"
@@ -25,9 +26,18 @@ thiserror = "2"
 [dev-dependencies]
 serde_json = "1"
 tempfile = "3"
+tokio = { version = "1", features = ["rt"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+redundant_clone = "warn"
+needless_pass_by_value = "warn"
+clone_on_ref_ptr = "warn"
+semicolon_if_nothing_returned = "warn"
 
 [profile.release]
 lto = "thin"
