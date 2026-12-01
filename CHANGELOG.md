@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.2.0
+## 0.1.1
 
-- Leave database drivers, Inertia and MiniJinja to the consuming application. Applications upgrading from 0.1 must explicitly enable their Laravel database driver and any UI features they use.
+- Leave database drivers, Inertia and MiniJinja to the consuming application. Applications upgrading from 0.1.0 must explicitly enable their Laravel database driver and any UI features they use, despite the patch version.
 - Check driver-neutral, PostgreSQL-only and MySQL-only consuming applications in CI, without test-only SQLite leaking into their dependency graphs.
 - Link Cargo documentation to the guides on spatie.be.
 

@@ -73,5 +73,5 @@ Rust 1.99 and dependency audit jobs on Linux. Other database backends are not te
 - `cargo test --doc` discovers every Markdown guide recursively. Database examples use a
   temporary SQLite database and execute the package migrations and operations they demonstrate.
 - `cargo package --list --locked` lists the included sources, guides and migration fixtures.
-  Version 0.1.0 and package-tools 0.1.0 are published on crates.io.
+  The current package line is 0.1.1 and uses the published package-tools 0.1 API.
   Run `cargo package --locked --features laravel/database-sqlite` to verify a registry archive without publishing it.
