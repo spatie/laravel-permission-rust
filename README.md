@@ -92,11 +92,16 @@ Prefer `registrar.for_model(&authenticated_account)?` when you have an authentic
 It uses Laravel's `Model::META.morph` and `Authenticatable::auth_id`. A `Subject` alone does not
 authenticate anyone. Do not build one from an unvalidated request parameter.
 
-See [installation and HTTP integration](docs/installation-laravel.md),
-[usage](docs/basic-usage.md), [policies and middleware](docs/authorization.md),
-[querying users and bulk assignment](docs/querying-users.md),
-[console commands](docs/commands.md), [custom models and IDs](docs/models-and-ids.md),
-[cache and events](docs/cache-and-events.md), and [tests](docs/testing.md).
+## Guides
+
+- [Installation and HTTP integration](docs/installation-laravel.md)
+- [Roles and permissions](docs/basic-usage.md)
+- [Policies and middleware](docs/authorization.md)
+- [Querying users and bulk assignment](docs/querying-users.md)
+- [Console commands](docs/commands.md)
+- [Custom models and IDs](docs/models-and-ids.md)
+- [Cache and events](docs/cache-and-events.md)
+- [Integration tests](docs/testing.md)
 
 ## Handle errors
 
