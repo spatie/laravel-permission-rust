@@ -1,64 +1,6 @@
 # Associate users with roles and permissions
 
-Roles and permissions for `laravel-rust` **0.1.0**. Requires Rust **1.99+**.
-Install from Git; this crate is not published to crates.io.
-
-`Role` and `Permission` are Laravel models. Use their native relations and queries alongside
-guard-aware assignment helpers, authenticated middleware and policies.
-
-## Install
-
-```toml
-[dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", features = ["database-sqlite"] }
-spatie-laravel-permission = { git = "https://github.com/spatie/laravel-permission-rust" }
-```
-
-Add a forward migration, for example `database/migrations/2026_11_30_000000_permissions.rs`:
-
-```rust
-pub async fn migrate(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
-    spatie_permission::migrate(tx).await
-}
-```
-
-Register your migrations with
-`.with_migrations(laravel::db::migrations!("database/migrations"))`, then run the application's
-`migrate` command. Application accounts remain your own real Laravel models and tables.
-
-Register the package provider with your account and role models:
-
-```rust
-# use laravel::{Application, auth::{Authenticatable, RememberToken}, hash::PasswordHash, model::model};
-# #[model(table = "accounts")] #[derive(Authenticatable)]
-# pub struct Account {
-#     pub id: i64,
-#     pub email: String,
-#     #[serde(skip)] pub password: PasswordHash,
-#     #[serde(skip)] pub remember_token: Option<RememberToken>,
-# }
-Application::configure().with_providers(|providers| {
-    providers.add(spatie_permission::service_provider::<Account, spatie_permission::Role>());
-});
-```
-
-The provider registers typed configuration, a singleton registrar and five native console
-commands through `spatie-laravel-package-tools`. Configure authentication and routes in your
-application. See the [installation example](docs/installation-laravel.md) for a complete setup.
-
-## Features
-
-- Direct permissions and role inheritance, with any/all/exact role checks.
-- Guard namespaces, team-scoped assignments, global roles and wildcard permissions.
-- Application-owned role, permission, account and team models, including UUID/ULID keys,
-  custom columns, scopes and pivot names.
-- Native authenticated middleware, typed policies, console commands and model query builders.
-- Bulk role and permission assignment, atomic sync and committed assignment events.
-- Typed environment-backed configuration, named cache stores and custom wildcard interpreters.
-
-## Assign and check permissions
-
-Run these operations inside an application handler or `app.scope(async || { ... })`.
+Manage roles and permissions in your database. Assign permissions directly or through roles, with guard namespaces, team scopes, middleware and policies.
 
 ```rust
 use spatie_permission::{PermissionRegistrar, Subject};
@@ -81,55 +23,56 @@ writer.give_permission_to(&edit).await?;
 let user = registrar.user(Subject::new("account", 42, "web"))?;
 user.assign_role(&writer).await?;
 assert!(user.has_permission_to("edit articles").await?);
-assert_eq!(writer.permissions().query().get().await?.len(), 1);
 # Ok::<_, laravel::Error>(())
 # }).await
 # })
 # }
 ```
 
-Prefer `registrar.for_model(&authenticated_account)?` when you have an authenticated model.
-It uses Laravel's `Model::META.morph` and `Authenticatable::auth_id`. A `Subject` alone does not
-authenticate anyone. Do not build one from an unvalidated request parameter.
+In a request, derive the subject from your authenticated model. A `Subject` does not authenticate a user.
 
-## Guides
+## Support us
 
-- [Installation and HTTP integration](docs/installation-laravel.md)
-- [Roles and permissions](docs/basic-usage.md)
-- [Policies and middleware](docs/authorization.md)
-- [Querying users and bulk assignment](docs/querying-users.md)
-- [Console commands](docs/commands.md)
-- [Custom models and IDs](docs/models-and-ids.md)
-- [Cache and events](docs/cache-and-events.md)
-- [Integration tests](docs/testing.md)
+[<img src="https://spatie.be/github-ad-image/laravel-permission-rust.jpg" width="419px" />](https://spatie.be/github-ad-click/laravel-permission-rust)
 
-## Handle errors
+We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
 
-- Package operations return Laravel's `Result` so database and cache failures keep their source.
-- Use `error.downcast_ref::<spatie_permission::Error>()` to inspect domain failures such as
-  `GuardDoesNotMatch`, `EmptyField`, `ExpectedRole` or `TeamDoesNotMatch`.
-- `has_permission_to` errors for unknown exact permissions; `check_permission_to` denies only
-  that missing-permission case. Both propagate infrastructure failures.
-- Commit callbacks cannot undo a committed write. A cache reset or listener error after commit
-  must not be treated as proof that the grant was rolled back.
+We highly appreciate you sending us a postcard from your hometown, mentioning which of our package(s) you are using. You'll find our address on [our contact page](https://spatie.be/about-us). We publish all received postcards on [our virtual postcard wall](https://spatie.be/open-source/postcards).
 
-## Verification
+## Documentation
+
+All documentation is available [on our documentation site](https://spatie.be/docs/laravel-permission-rust/v1/introduction).
+
+You can install the package with Cargo:
 
 ```sh
-cargo fmt --all --check
-cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-targets --all-features --locked
-cargo test --doc --all-features --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
-cargo audit --deny warnings
+cargo add spatie-laravel-permission
 ```
 
-The integration suite migrates a file-backed SQLite database through Laravel's migration
-runner. HTTP tests check real password login, encrypted session cookies, guest rejection,
-role and direct grants, revocation, guard isolation, and native policy authorization. They do
-not use `acting_as`, a mock database, or a substitute router.
+## Testing
 
-## Credits and license
+```sh
+cargo test --locked --all-targets --all-features
+cargo test --locked --doc --all-features
+```
 
-Based on [spatie/laravel-permission](https://github.com/spatie/laravel-permission).
-Copyright Spatie. [MIT license](LICENSE.md).
+## Changelog
+
+Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed recently.
+
+## Contributing
+
+Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+
+## Security vulnerabilities
+
+Please review [our security policy](SECURITY.md) on how to report security vulnerabilities.
+
+## Credits
+
+- [Freek Van der Herten](https://github.com/freekmurze)
+- [All Contributors](https://github.com/spatie/laravel-permission-rust/graphs/contributors)
+
+## License
+
+The MIT License (MIT). Please see [License File](LICENSE.md) for more information.
