@@ -13,7 +13,7 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-targets --all-features --locked
 cargo test --doc --all-features --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --features laravel/database-sqlite --locked
 cargo audit --deny warnings
 ```
 
@@ -22,6 +22,8 @@ compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive
 using separate consumers prevents test-only dependencies from hiding feature leaks.
 These are compilation and dependency checks, not MySQL/PostgreSQL runtime tests.
 Laravel 0.1.0 requires at least one database driver to compile database support.
+Rustdoc, docs.rs and archive verification explicitly select SQLite because these builds
+do not use dev-dependencies. This does not enable a driver for consuming applications.
 
 All integration tests use `#[laravel::test]` and the framework's test runtime.
 `tests/support/mod.rs` creates a fresh real framework application per test and a temporary
@@ -72,4 +74,4 @@ Rust 1.99 and dependency audit jobs on Linux. Other database backends are not te
   temporary SQLite database and execute the package migrations and operations they demonstrate.
 - `cargo package --list --locked` lists the included sources, guides and migration fixtures.
   Version 0.1.0 and package-tools 0.1.0 are published on crates.io.
-  Run `cargo package --locked` to verify a registry archive without publishing it.
+  Run `cargo package --locked --features laravel/database-sqlite` to verify a registry archive without publishing it.
