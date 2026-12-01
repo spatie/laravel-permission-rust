@@ -17,6 +17,12 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 cargo audit --deny warnings
 ```
 
+Run `python3 scripts/check-features.py` to inspect a driver-neutral dependency graph and
+compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive SQLite, Inertia and MiniJinja features;
+using separate consumers prevents test-only dependencies from hiding feature leaks.
+These are compilation and dependency checks, not MySQL/PostgreSQL runtime tests.
+Laravel 0.1.0 requires at least one database driver to compile database support.
+
 All integration tests use `#[laravel::test]` and the framework's test runtime.
 `tests/support/mod.rs` creates a fresh real framework application per test and a temporary
 file-backed SQLite database. `tests/migrations` registers the package migration plus a real

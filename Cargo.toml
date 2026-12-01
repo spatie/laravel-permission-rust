@@ -1,28 +1,29 @@
 [package]
 name = "spatie-laravel-permission"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Associate users with roles and permissions"
 license = "MIT"
 authors = ["Spatie <info@spatie.be>"]
 repository = "https://github.com/spatie/laravel-permission-rust"
-documentation = "https://github.com/spatie/laravel-permission-rust/tree/main/docs"
+documentation = "https://spatie.be/docs/laravel-permission-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie", "permissions", "roles"]
 categories = ["authentication"]
-include = ["/src/", "/tests/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
+include = ["/src/", "/tests/", "/scripts/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
 
 [lib]
 name = "spatie_permission"
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
 spatie-laravel-package-tools = "0.1.0"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }

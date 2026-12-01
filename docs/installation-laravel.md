@@ -5,13 +5,20 @@ weight: 2
 
 # Install and connect the application
 
-Install version 0.1.0 from crates.io and follow the migration setup in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
+Install version 0.2.0 from crates.io and follow the migration setup in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
 Rust 1.99+ is required by the framework.
 
 ```toml
 [dependencies]
-spatie-laravel-permission = "0.1.0"
+spatie-laravel-permission = "0.2.0"
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
+
+The package enables only Laravel's backend-neutral `database` feature. Select
+`database-sqlite`, `database-mysql` or `database-postgres` on your application's Laravel
+dependency. Enable `inertia` or `minijinja` there only when your application needs them.
+When upgrading from 0.1, explicitly select your database driver and any UI features you
+previously received transitively. Authentication and model customization are unchanged.
 
 Your account model must implement Laravel's `Model` and `Authenticatable`. Use the framework
 derive and real provider. This is the same setup the integration tests use:

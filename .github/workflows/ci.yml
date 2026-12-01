@@ -41,6 +41,9 @@ jobs:
       - run: cargo doc --workspace --no-deps --all-features --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: Check isolated consumer features
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-features.py
   msrv:
     name: MSRV / 1.99.0
     runs-on: ubuntu-latest
