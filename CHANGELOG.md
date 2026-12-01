@@ -8,6 +8,8 @@
 - Use explicit internal assignment modes and group role convenience operations with role assignments.
 - Execute database examples in README/guides and discover guide doctests recursively.
 - Avoid repeated membership queries and identifier clones during exact-role checks.
+- Keep nested role-sync futures off limited caller stacks.
+- Update the package-tools dependency to its polished revision.
 - Rename the Cargo package to `spatie-laravel-permission`, keeping the `spatie_permission` import.
 - Add a package-tools service provider, environment-backed config, named cache stores and
   application overrides.

@@ -321,7 +321,8 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
             }
         }
         db::transaction(async |_| {
-            self.assign_to_models(subjects).await?;
+            // Keep the nested transaction future off callers' limited stacks.
+            Box::pin(self.assign_to_models(subjects)).await?;
             let existing: Vec<Assignment> = self
                 .assignments(team)?
                 .select((

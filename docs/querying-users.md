@@ -50,7 +50,28 @@ let without_roles = registrar.query_without_roles(&scope, Account::query())?.get
 let loaded = registrar.models_with_relations(&scope, Account::query()).await?;
 # assert!(without_roles.is_empty());
 # assert_eq!(loaded[0].roles[0].id, writer.id);
+# Ok::<_, laravel::Error>(())
+# }).await
+# })
+# }
+```
 
+Bulk assignments accept model IDs without loading each account:
+
+```rust
+use spatie_permission::{PermissionRegistrar, Subject};
+
+# fn main() -> laravel::Result<()> {
+# tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+# let directory = tempfile::tempdir()?;
+# let app = laravel::Application::configure().for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .create();
+# app.scope(async || {
+# laravel::db::transaction(async |tx| spatie_permission::migrate(tx).await).await?;
+# let registrar = PermissionRegistrar::default();
+# registrar.create_role("writer", "web", None).await?;
 let writer = registrar.find_role("writer", "web", None).await?;
 let assignments = registrar.role(&writer).await?;
 assignments.assign_to_model_ids([42, 81], "account", None).await?;
