@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 - Unreleased
+
+- Allow Laravel Rust 0.1.4 and subsequent compatible patches, matching package-tools 0.1.3.
+- Derive `Validate` on the test login inputs, which Laravel 0.1.4 requires for `Json<T>` request bodies.
+
 ## 0.1.1
 
 - Leave database drivers, Inertia and MiniJinja to the consuming application. Applications upgrading from 0.1.0 must explicitly enable their Laravel database driver and any UI features they use, despite the patch version.

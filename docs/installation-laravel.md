@@ -5,13 +5,13 @@ weight: 2
 
 # Install and connect the application
 
-Install version 0.1.1 from crates.io and follow the migration setup in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
-Rust 1.99+ is required by the framework.
+Version 0.1.2 is in development; use the local checkout until its registry release, and follow the migration setup in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
+Rust 1.99+ and `laravel-rust` 0.1.4 or a compatible later patch are required.
 
 ```toml
 [dependencies]
-spatie-laravel-permission = "0.1.1"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+spatie-laravel-permission = { path = "../laravel-permission-rust" }
+laravel = { package = "laravel-rust", version = "0.1.4", default-features = false, features = ["database-sqlite"] }
 ```
 
 The package enables only Laravel's backend-neutral `database` feature. Select

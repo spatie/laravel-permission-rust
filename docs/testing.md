@@ -21,7 +21,7 @@ Run `python3 scripts/check-features.py` to inspect a driver-neutral dependency g
 compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive SQLite, Inertia and MiniJinja features;
 using separate consumers prevents test-only dependencies from hiding feature leaks.
 These are compilation and dependency checks, not MySQL/PostgreSQL runtime tests.
-Laravel 0.1.0 requires at least one database driver to compile database support.
+Laravel 0.1.4 requires at least one database driver to compile database support.
 Rustdoc, docs.rs and archive verification explicitly select SQLite because these builds
 do not use dev-dependencies. This does not enable a driver for consuming applications.
 
@@ -73,5 +73,5 @@ Rust 1.99 and dependency audit jobs on Linux. Other database backends are not te
 - `cargo test --doc` discovers every Markdown guide recursively. Database examples use a
   temporary SQLite database and execute the package migrations and operations they demonstrate.
 - `cargo package --list --locked` lists the included sources, guides and migration fixtures.
-  The current package line is 0.1.1 and uses the published package-tools 0.1 API.
+  The current package line is 0.1.2 and uses the published package-tools 0.1 API.
   Run `cargo package --locked --features laravel/database-sqlite` to verify a registry archive without publishing it.
