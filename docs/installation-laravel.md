@@ -11,7 +11,7 @@ Rust 1.99+ is required by the framework.
 ```toml
 [dependencies]
 spatie-laravel-permission = "0.1.1"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
 The package enables only Laravel's backend-neutral `database` feature. Select

@@ -25,7 +25,7 @@ pub struct Account {
     pub super_admin: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, laravel::validation::Validate)]
 struct Login {
     email: String,
     password: Password,

@@ -16,7 +16,7 @@ use spatie_permission::{
     Registrar, RoleModel, Scope,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, laravel::validation::Validate)]
 struct Credentials {
     email: String,
     password: Password,

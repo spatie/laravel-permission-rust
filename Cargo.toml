@@ -20,13 +20,13 @@ name = "spatie_permission"
 features = ["laravel/database-sqlite"]
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
-spatie-laravel-package-tools = "0.1.0"
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database"] }
+spatie-laravel-package-tools = ">=0.1.0, <1.0"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
