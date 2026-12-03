@@ -5,12 +5,12 @@ weight: 2
 
 # Install and connect the application
 
-Install version 0.1.1 from crates.io and follow the migration setup in the [README](https://github.com/spatie/laravel-permission-rust/blob/main/README.md).
+Install version 0.1.2 from crates.io.
 Rust 1.99+ is required by the framework.
 
 ```toml
 [dependencies]
-spatie-laravel-permission = "0.1.1"
+spatie-laravel-permission = "0.1.2"
 laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
@@ -43,14 +43,9 @@ pub struct Account {
 let app = Application::configure()
 #     .for_testing(directory.path())
     .with_providers(|providers| { providers.add(service_provider::<Account, Role>()); })
-    .with_config(|config, _| {
-        let mut permissions = config.section::<PermissionConfig>().clone();
-        permissions.teams = true;
-        config.set(permissions);
-    })
     .with_auth(|auth, _| { auth.session::<model::Users<Account>>(); })
     .create();
-# assert!(app.config().section::<PermissionConfig>().teams);
+# assert!(!app.config().section::<PermissionConfig>().teams);
 ```
 
 Create your `accounts` table in its own registered migration, with an ID, unique email,
@@ -62,6 +57,56 @@ The package does not own the application or open a parallel database connection.
 uses Laravel's current application context and its ambient transaction. Outside HTTP, use
 `app.scope(async || { ... })`. Register the permission migration once; it is not run by the
 registrar's constructor.
+
+In a new application, register a migration file in your application's migrations directory:
+
+```rust,no_run
+pub async fn up(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+    spatie_permission::migrate(tx).await
+}
+```
+
+Include that directory with Laravel's `db::migrations!` and `.with_migrations(...)`, then run
+`migrate`. `migrate` selects the teams-enabled schema from `PermissionConfig`. Use
+`migrate_for::<AppRole>` for application-owned models instead.
+
+## Using an existing PHP database
+
+Do not run the create-tables migration again. Reuse PHP's roles, permissions and three pivot
+tables. Configure the same guards, table names, ID types and account morph name/map as PHP.
+The model traits support the same table/column customization; see [custom models](models-and-ids.md).
+
+With PHP teams disabled, use `service_provider::<Account, Role>()` and `PermissionRegistrar`.
+With teams enabled, set `PermissionConfig::teams = true` and use `TeamRole` in the provider,
+`Registrar<TeamRole>` and middleware. Both packages use NULL for global roles and a required
+team ID on assignment pivots. There is no `guard_name` on pivots. Rust does not translate model
+class names automatically or read PHP's serialized permission cache. See [teams](basic-usage.md#teams)
+and [cache](cache-and-events.md) before running mixed PHP/Rust workers.
+
+## Upgrading from Rust 0.1.0 or 0.1.1
+
+This patch intentionally replaces the old Rust-only schema and changes `RoleModel`.
+Existing PHP installations already have the target schema and need no conversion.
+For a database created by the old Rust migration, back it up and stop grant writes while an
+application migration makes these changes, preserving grant IDs and pivot rows:
+
+- Remove pivot `guard_name` columns and their old unique indexes. Guards now come from the
+  referenced role/permission. Verify that old pivot guards agree with those rows first.
+- With teams disabled, remove `team_id` from roles and both model pivots. Before collapsing
+  identities, resolve any duplicates left by old guard/team columns. Add the PHP composite
+  primary keys and the unique role `(name, guard_name)` index.
+- With teams enabled, convert empty role team IDs to NULL and use nullable integer team IDs
+  for the built-in `TeamRole`. Keep pivot team IDs non-null; explicitly assign any old empty
+  pivot team IDs to a real team. Retain distinct assignments per team and use PHP's composite
+  primary keys including that team. Keep custom string/UUID teams via a custom model instead.
+- Use integer `model_id` for the built-in models, or select a custom `RoleModel::ModelKey`
+  matching your account IDs. Add nullable `created_at`/`updated_at` columns to roles and
+  permissions when using the built-in models. Keep their foreign keys and cascade deletes.
+
+Use a database-specific alter/rebuild migration, not the fresh-create helper. The target schema
+is in [schema.rs](https://github.com/spatie/laravel-permission-rust/blob/main/src/schema.rs).
+Update custom `RoleModel` implementations with `ModelKey`, `TeamKey`, optional `TEAM`,
+`team_id()` and the optional team factory argument. See the [model example](models-and-ids.md).
 
 The default models use integer role and permission keys. For application-owned models, UUIDs,
 ULIDs, custom columns or timestamps, see [custom models and IDs](models-and-ids.md). Use the same

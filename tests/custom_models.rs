@@ -38,7 +38,7 @@ macro_rules! custom_models {
                 pub key: Key,
                 pub title: String,
                 pub namespace: String,
-                pub tenant: String,
+                pub tenant: Option<String>,
                 pub label: String,
                 pub created_at: Timestamp,
                 pub updated_at: Timestamp,
@@ -69,14 +69,17 @@ macro_rules! custom_models {
 
             impl RoleModel for Role {
                 type Permission = Permission;
-                const TEAM: Column<Self, String> = Self::tenant;
+                type ModelKey = Key;
+                type TeamKey = String;
+                const TEAM: Option<&'static str> = Some("tenant");
                 const MODEL_ROLES: &'static str = $model_roles;
                 const ROLE_PERMISSIONS: &'static str = $join;
                 const ROLE_PIVOT_KEY: &'static str = "role_ref";
                 const PERMISSION_PIVOT_KEY: &'static str = "permission_ref";
                 const MODEL_MORPH_KEY: &'static str = "account_ref";
                 const TEAM_FOREIGN_KEY: &'static str = "team_ref";
-                async fn create_role(name: &str, guard: &str, team: &str) -> laravel::Result<Self> {
+                fn team_id(&self) -> Option<String> { self.tenant.clone() }
+                async fn create_role(name: &str, guard: &str, team: Option<&str>) -> laravel::Result<Self> {
                     create!(Role { title: name, namespace: guard, tenant: team, label: "Custom role" }).await
                 }
                 fn permission_relation(&self) -> ManyToMany<Self, Permission> { self.permissions() }
@@ -117,6 +120,44 @@ macro_rules! custom_models {
                     table.string("email").unique();
                     table.string("password");
                     table.remember_token();
+                }).await
+            }
+
+            #[laravel::test]
+            async fn custom_string_teams_preserve_uuid_or_ulid_subjects_and_guard_isolation() -> laravel::Result<()> {
+                let directory = tempfile::tempdir()?;
+                let config = spatie_permission::PermissionConfig { teams: true, ..Default::default() };
+                let app = Application::configure().for_testing(directory.path())
+                    .with_env("DB_CONNECTION", "sqlite")
+                    .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+                    .with_config({ let config = config.clone(); move |sections, _| { sections.set(config); } })
+                    .with_migrations(migrations()).create();
+                app.command("migrate --no-interaction").await.assert_successful();
+                app.scope(async || {
+                    let registrar = Registrar::<Role>::new(config)?;
+                    let account = create!(Account { email: "teams@example.test", password: "correct-password" }).await?;
+                    let role = registrar.create_role("writer", "web", Some("alpha")).await?;
+                    let global = registrar.create_role("global", "web", None).await?;
+                    let edit = registrar.create_permission("edit", "web").await?;
+                    registrar.role(&role).await?.give_permission_to(edit.identifier()).await?;
+                    let user = registrar.user(spatie_permission::Subject::for_model(&account, "web").for_team("alpha"))?;
+                    user.assign_role(role.identifier()).await?;
+                    user.assign_role(global.identifier()).await?;
+                    user.give_permission_to(edit.identifier()).await?;
+                    assert!(user.has_permission_to("edit").await?);
+                    assert!(!user.for_team("beta")?.has_role("global").await?);
+                    assert!(registrar.create_role("global", "web", None).await.is_err());
+                    let scope = Scope { guard: "web", team: Some("alpha") };
+                    let loaded = registrar.models_with_relations(&scope, Account::query()).await?;
+                    assert_eq!(loaded[0].roles.len(), 2);
+                    assert_eq!(loaded[0].permissions[0].key, edit.key);
+                    assert_eq!(registrar.role(&role).await?.models(Account::META.morph, Some("alpha")).await?[0].id, account.id.to_string());
+                    let api = registrar.create_role("api writer", "api", Some("alpha")).await?;
+                    registrar.user(spatie_permission::Subject::for_model(&account, "api").for_team("alpha"))?.assign_role(api.identifier()).await?;
+                    user.sync_roles([global.identifier()]).await?;
+                    assert!(registrar.user(spatie_permission::Subject::for_model(&account, "api").for_team("alpha"))?.has_role("api writer").await?);
+                    assert!(!user.has_role("writer").await?);
+                    Ok(())
                 }).await
             }
 

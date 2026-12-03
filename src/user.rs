@@ -1,5 +1,8 @@
 use crate::assignments::Change;
-use crate::{GrantModel, Identifier, PermissionModel, Registrar, Result, Role, RoleModel, Subject};
+use crate::{
+    GrantModel, Identifier, PermissionKey, PermissionModel, Registrar, Result, Role, RoleModel,
+    Subject,
+};
 use laravel::db::{self, Builder, col};
 use laravel::model::Model;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,27 +25,48 @@ impl<R: RoleModel> User<'_, R> {
         self.registrar.user(self.subject.clone().for_team(team))
     }
 
-    pub(crate) fn assignments(&self, table: &str) -> Builder {
-        db::table(table).filter(
+    pub(crate) fn assignments(&self, table: &str) -> Result<Builder> {
+        let foreign = if table == R::MODEL_ROLES {
+            R::ROLE_PIVOT_KEY
+        } else {
+            R::PERMISSION_PIVOT_KEY
+        };
+        let query = db::table(table).filter(
             col("model_type").eq(self.subject.model_type.clone())
-                & col(R::MODEL_MORPH_KEY).eq(self.subject.id.clone())
-                & col("guard_name").eq(self.subject.guard.clone())
-                & col(R::TEAM_FOREIGN_KEY).eq(self.subject.team_id.as_deref().unwrap_or("")),
-        )
+                & col(R::MODEL_MORPH_KEY).eq(R::ModelKey::parse(&self.subject.id)?),
+        );
+        let query = self
+            .registrar
+            .team_assignments(query, self.subject.team_id.as_deref())?;
+        // Guard namespaces belong to the grant rows, never to PHP's polymorphic pivots.
+        Ok(if table == R::MODEL_ROLES {
+            query.filter(
+                col(foreign).is_in(
+                    self.registrar
+                        .visible_roles(&self.subject.guard, self.subject.team_id.as_deref())?
+                        .select_column(R::META.key),
+                ),
+            )
+        } else {
+            query.filter(
+                col(foreign).is_in(
+                    R::Permission::query()
+                        .filter(R::Permission::GUARD.eq(&self.subject.guard))
+                        .select_column(R::Permission::META.key),
+                ),
+            )
+        })
     }
 
     /// Load visible assigned roles in primary-key order.
     pub async fn roles(&self) -> Result<Vec<R>> {
         let ids: Vec<R::Key> = self
-            .assignments(R::MODEL_ROLES)
+            .assignments(R::MODEL_ROLES)?
             .pluck(R::ROLE_PIVOT_KEY)
             .await?;
-        R::query()
-            .filter(
-                R::META.key.is_in(ids)
-                    & R::GUARD.eq(self.subject.guard.clone())
-                    & (R::TEAM.eq("") | R::TEAM.eq(self.subject.team_id.as_deref().unwrap_or(""))),
-            )
+        self.registrar
+            .visible_roles(&self.subject.guard, self.subject.team_id.as_deref())?
+            .filter(R::META.key.is_in(ids))
             .order_by(R::META.key)
             .get()
             .await
@@ -51,30 +75,27 @@ impl<R: RoleModel> User<'_, R> {
     /// Query the application's team model through persisted role assignments.
     /// Supplying a native builder preserves custom model scopes and connection selection.
     pub fn teams<T: Model>(&self, query: Builder<T>) -> Result<Builder<T>> {
+        if !self.registrar.config.teams {
+            return Ok(query.filter(T::META.key.is_in(Vec::<T::Key>::new())));
+        }
         let roles = R::query()
             .filter(R::GUARD.eq(self.subject.guard.clone()))
             .select_column(R::META.key);
         let teams = db::table(R::MODEL_ROLES)
             .filter(
                 col("model_type").eq(self.subject.model_type.clone())
-                    & col(R::MODEL_MORPH_KEY).eq(self.subject.id.clone())
-                    & col("guard_name").eq(self.subject.guard.clone())
-                    & col(R::TEAM_FOREIGN_KEY).ne("")
+                    & col(R::MODEL_MORPH_KEY).eq(R::ModelKey::parse(&self.subject.id)?)
+                    & col(R::TEAM_FOREIGN_KEY).is_not_null()
                     & col(R::ROLE_PIVOT_KEY).is_in(roles),
             )
             .select([R::TEAM_FOREIGN_KEY]);
-        let query = query.filter(T::META.key.is_in(teams));
-        Ok(if self.registrar.config.teams {
-            query
-        } else {
-            query.filter(T::META.key.is_in(Vec::<T::Key>::new()))
-        })
+        Ok(query.filter(T::META.key.is_in(teams)))
     }
 
     /// Load direct grants only, in primary-key order.
     pub async fn get_direct_permissions(&self) -> Result<Vec<R::Permission>> {
         let ids: Vec<R::Key> = self
-            .assignments(R::Permission::MODEL_PERMISSIONS)
+            .assignments(R::Permission::MODEL_PERMISSIONS)?
             .pluck(R::PERMISSION_PIVOT_KEY)
             .await?;
         R::Permission::query()
@@ -141,7 +162,7 @@ impl<R: RoleModel> User<'_, R> {
             }
             result => result?,
         };
-        self.assignments(R::MODEL_ROLES)
+        self.assignments(R::MODEL_ROLES)?
             .filter(col(R::ROLE_PIVOT_KEY).eq(role.grant_key()))
             .exists()
             .await
@@ -255,7 +276,7 @@ impl<R: RoleModel> User<'_, R> {
             .registrar
             .find_permission(permission, &self.subject.guard)
             .await?;
-        self.assignments(R::Permission::MODEL_PERMISSIONS)
+        self.assignments(R::Permission::MODEL_PERMISSIONS)?
             .filter(col(R::PERMISSION_PIVOT_KEY).eq(permission.grant_key()))
             .exists()
             .await
@@ -468,7 +489,7 @@ impl<R: RoleModel> User<'_, R> {
         change: Change,
     ) -> Result<()> {
         let before: BTreeSet<R::Key> = if self.registrar.config.events_enabled {
-            self.assignments(table)
+            self.assignments(table)?
                 .pluck(foreign)
                 .await?
                 .into_iter()
@@ -477,31 +498,32 @@ impl<R: RoleModel> User<'_, R> {
             BTreeSet::new()
         };
         if change == Change::Sync {
-            self.assignments(table).delete().await?;
+            self.assignments(table)?.delete().await?;
         }
         for id in ids {
             if change == Change::Detach {
-                self.assignments(table)
+                self.assignments(table)?
                     .filter(col(foreign).eq(id))
                     .delete()
                     .await?;
             } else {
-                let values = db::values! {
+                let mut values = db::values! {
                     model_type: self.subject.model_type.clone(),
-                    guard_name: self.subject.guard.clone(),
                 }
-                .set(R::MODEL_MORPH_KEY, self.subject.id.clone())
-                .set(
-                    R::TEAM_FOREIGN_KEY,
-                    self.subject.team_id.clone().unwrap_or_default(),
-                )
+                .set(R::MODEL_MORPH_KEY, R::ModelKey::parse(&self.subject.id)?)
                 .set(foreign, id);
+                if self.registrar.config.teams {
+                    let team = self.subject.team_id.as_deref().ok_or_else(|| {
+                        laravel::Error::msg("Select a team before assigning roles or permissions.")
+                    })?;
+                    values = values.set(R::TEAM_FOREIGN_KEY, R::TeamKey::parse(team)?);
+                }
                 db::table(table).insert_or_ignore(values).await?;
             }
         }
         if self.registrar.config.events_enabled {
             let after: BTreeSet<R::Key> = self
-                .assignments(table)
+                .assignments(table)?
                 .pluck(foreign)
                 .await?
                 .into_iter()

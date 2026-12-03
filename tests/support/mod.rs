@@ -8,10 +8,12 @@ use laravel::{
 };
 use serde::Deserialize;
 use spatie_permission::{
-    AssignmentChanged, MiddlewareKind, PermissionConfig, PermissionMiddleware, PermissionRegistrar,
+    AssignmentChanged, MiddlewareKind, PermissionConfig, PermissionMiddleware, Registrar, TeamRole,
 };
 use std::sync::Mutex;
 use tempfile::TempDir;
+
+pub type PermissionRegistrar = Registrar<TeamRole>;
 
 #[model(table = "accounts")]
 #[derive(Authenticatable)]
@@ -48,8 +50,12 @@ impl ArticlePolicy {
 
     pub async fn edit(user: &Account) -> laravel::Result<bool> {
         let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+        let mut subject = spatie_permission::Subject::for_model(user, "web");
+        if registrar.config().teams {
+            subject = subject.for_team(1);
+        }
         registrar
-            .for_model(user)?
+            .user(subject)?
             .check_permission_to("edit articles")
             .await
     }
@@ -73,10 +79,7 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
             ),
         )
         .with_providers(|providers| {
-            providers.add(spatie_permission::service_provider::<
-                Account,
-                spatie_permission::Role,
-            >());
+            providers.add(spatie_permission::service_provider::<Account, TeamRole>());
         })
         .with_config(move |sections, _| {
             sections.set(config);
@@ -114,18 +117,24 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
                         ),
                         ("/empty", MiddlewareKind::Permission, vec![]),
                     ] {
+                        let middleware = PermissionMiddleware::<Account, TeamRole>::new(
+                            middleware_registrar.clone(),
+                            kind,
+                            names,
+                        );
+                        let middleware = if middleware_registrar.config().teams {
+                            middleware.team(1)
+                        } else {
+                            middleware
+                        };
                         route
                             .get(path, || async { "Allowed" })
-                            .middleware(PermissionMiddleware::<Account>::new(
-                                middleware_registrar.clone(),
-                                kind,
-                                names,
-                            ));
+                            .middleware(middleware);
                     }
                     route.get("/policy", edit);
                     for (path, team) in [("/team17", 17), ("/team29", 29)] {
                         route.get(path, || async { "Team allowed" }).middleware(
-                            PermissionMiddleware::<Account>::new(
+                            PermissionMiddleware::<Account, TeamRole>::new(
                                 middleware_registrar.clone(),
                                 MiddlewareKind::Permission,
                                 ["team articles"],
@@ -136,12 +145,13 @@ pub fn application(directory: &TempDir, config: PermissionConfig) -> Application
                     route
                         .get("/api-permission", || async { "API allowed" })
                         .middleware(
-                            PermissionMiddleware::<Account>::new(
+                            PermissionMiddleware::<Account, TeamRole>::new(
                                 middleware_registrar.clone(),
                                 MiddlewareKind::Permission,
                                 ["edit articles"],
                             )
-                            .guard("api"),
+                            .guard("api")
+                            .team(1),
                         );
                 });
             });

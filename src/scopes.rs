@@ -1,4 +1,6 @@
-use crate::{GrantModel, Identifier, PermissionModel, Registrar, Result, Role, RoleModel};
+use crate::{
+    GrantModel, Identifier, PermissionKey, PermissionModel, Registrar, Result, Role, RoleModel,
+};
 use laravel::{
     db::{self, Builder, col},
     model::Model,
@@ -26,8 +28,8 @@ pub struct ModelRelations<M, R: RoleModel = Role> {
 }
 
 #[derive(db::FromRow)]
-struct Link<K> {
-    model_id: String,
+struct Link<K, M> {
+    model_id: M,
     grant_id: K,
 }
 
@@ -48,13 +50,16 @@ impl<R: RoleModel> Registrar<R> {
         for team in &teams {
             self.team(Some(team))?;
         }
+        let teams: Vec<_> = teams
+            .iter()
+            .map(|id| R::TeamKey::parse(id))
+            .collect::<Result<_>>()?;
         let roles = R::query()
             .filter(R::GUARD.eq(guard))
             .select_column(R::META.key);
         let assigned = db::table(R::MODEL_ROLES)
             .filter(
                 col("model_type").eq(M::META.morph)
-                    & col("guard_name").eq(guard)
                     & col(R::TEAM_FOREIGN_KEY).is_in(teams)
                     & col(R::ROLE_PIVOT_KEY).is_in(roles),
             )
@@ -64,11 +69,10 @@ impl<R: RoleModel> Registrar<R> {
     }
 
     fn scoped_assignments<M: Model>(&self, scope: &Scope<'_>, table: &str) -> Result<Builder> {
-        Ok(db::table(table).filter(
-            col("model_type").eq(M::META.morph)
-                & col("guard_name").eq(scope.guard)
-                & col(R::TEAM_FOREIGN_KEY).eq(self.team(scope.team)?),
-        ))
+        self.team_assignments(
+            db::table(table).filter(col("model_type").eq(M::META.morph)),
+            scope.team,
+        )
     }
 
     /// Add a role predicate to a native model builder, preserving filters, order and pagination.
@@ -101,10 +105,8 @@ impl<R: RoleModel> Registrar<R> {
         scope: &Scope<'_>,
         query: Builder<M>,
     ) -> Result<Builder<M>> {
-        let roles = R::query()
-            .filter(
-                R::GUARD.eq(scope.guard) & (R::TEAM.eq("") | R::TEAM.eq(self.team(scope.team)?)),
-            )
+        let roles = self
+            .visible_roles(scope.guard, scope.team)?
             .select_column(R::META.key);
         let assigned = self
             .scoped_assignments::<M>(scope, R::MODEL_ROLES)?
@@ -136,12 +138,9 @@ impl<R: RoleModel> Registrar<R> {
         let role_ids = db::table(R::ROLE_PERMISSIONS)
             .filter(col(R::PERMISSION_PIVOT_KEY).is_in(ids))
             .select([R::ROLE_PIVOT_KEY]);
-        let roles = R::query()
-            .filter(
-                R::META.key.is_in(role_ids)
-                    & R::GUARD.eq(scope.guard)
-                    & (R::TEAM.eq("") | R::TEAM.eq(self.team(scope.team)?)),
-            )
+        let roles = self
+            .visible_roles(scope.guard, scope.team)?
+            .filter(R::META.key.is_in(role_ids))
             .select_column(R::META.key);
         let inherited = self
             .scoped_assignments::<M>(scope, R::MODEL_ROLES)?
@@ -160,14 +159,14 @@ impl<R: RoleModel> Registrar<R> {
         let models = query.get().await?;
         let ids: Vec<_> = models
             .iter()
-            .map(|model| M::META.key.get(model).to_string())
+            .map(|model| M::META.key.get(model).clone())
             .collect();
         let mut links = Vec::new();
         for (table, foreign) in [
             (R::MODEL_ROLES, R::ROLE_PIVOT_KEY),
             (R::Permission::MODEL_PERMISSIONS, R::PERMISSION_PIVOT_KEY),
         ] {
-            let rows: Vec<Link<R::Key>> = self
+            let rows: Vec<Link<R::Key, M::Key>> = self
                 .scoped_assignments::<M>(scope, table)?
                 .filter(col(R::MODEL_MORPH_KEY).is_in(ids.clone()))
                 .select((
@@ -179,7 +178,7 @@ impl<R: RoleModel> Registrar<R> {
             let mut by_model: BTreeMap<String, BTreeSet<R::Key>> = BTreeMap::new();
             for row in rows {
                 by_model
-                    .entry(row.model_id)
+                    .entry(row.model_id.to_string())
                     .or_default()
                     .insert(row.grant_id);
             }
@@ -189,12 +188,9 @@ impl<R: RoleModel> Registrar<R> {
         let permission_links = &links[1];
         let role_ids: Vec<_> = role_links.values().flatten().cloned().collect();
         let permission_ids: Vec<_> = permission_links.values().flatten().cloned().collect();
-        let roles = R::query()
-            .filter(
-                R::META.key.is_in(role_ids)
-                    & R::GUARD.eq(scope.guard)
-                    & (R::TEAM.eq("") | R::TEAM.eq(self.team(scope.team)?)),
-            )
+        let roles = self
+            .visible_roles(scope.guard, scope.team)?
+            .filter(R::META.key.is_in(role_ids))
             .order_by(R::META.key)
             .get()
             .await?;

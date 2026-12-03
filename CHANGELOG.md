@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- Read and write PHP laravel-permission's schema, including guardless pivots, optional team columns and NULL global roles. Existing PHP tables can be shared without conversion.
+- Preserve guard, team and morph boundaries during assignments, sync, scopes and bulk operations. Use typed account/team keys with overridable native models.
+- Add `TeamRole` for teams-enabled installations. The default `Role` has no team field. Custom `RoleModel` implementations now specify account/team key types and optional team metadata.
+- Verify PHP-to-Rust and Rust-to-PHP grants and revocations using the real PHP package against both migrations, with and without teams. Run the round trips in Linux CI.
+- Document shared-database setup, separate cache formats and the breaking schema/API upgrade from Rust 0.1.0/0.1.1.
+
 ## 0.1.1
 
 - Leave database drivers, Inertia and MiniJinja to the consuming application. Applications upgrading from 0.1.0 must explicitly enable their Laravel database driver and any UI features they use, despite the patch version.

@@ -4,7 +4,7 @@ mod support;
 
 use laravel::{db, model::update, testing::prelude::*};
 use spatie_permission::{
-    Error, Identifier, Permission, PermissionConfig, PermissionRegistrar, Role, Subject,
+    Error, Identifier, Permission, PermissionConfig, Subject, TeamRole as Role,
 };
 use support::*;
 

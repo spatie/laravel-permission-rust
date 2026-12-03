@@ -41,6 +41,7 @@ pub use laravel::Result;
 pub use middleware::{MiddlewareKind, PermissionMiddleware};
 pub use models::{
     GrantModel, Identifier, Permission, PermissionKey, PermissionModel, Role, RoleModel, Subject,
+    TeamRole,
 };
 pub use permission_assignments::PermissionAssignments;
 pub use provider::service_provider;

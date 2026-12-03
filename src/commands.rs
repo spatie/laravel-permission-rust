@@ -185,10 +185,7 @@ struct Show<R> {
 
 impl<R: RoleModel> Command for Show<R> {
     async fn handle(self, console: &mut Console) -> Result<u8> {
-        let mut role_query = R::query()
-            .order_by(R::GUARD)
-            .order_by(R::TEAM)
-            .order_by(R::NAME);
+        let mut role_query = R::query().order_by(R::GUARD).order_by(R::NAME);
         let mut permission_query = R::Permission::query()
             .order_by(R::Permission::GUARD)
             .order_by(R::Permission::NAME);
@@ -203,7 +200,7 @@ impl<R: RoleModel> Command for Show<R> {
             if assigned.is_empty() {
                 rows.push([
                     role.grant_guard().into(),
-                    R::TEAM.get(&role).clone(),
+                    role.team_id().unwrap_or_default(),
                     role.grant_name().into(),
                     String::new(),
                 ]);
@@ -211,7 +208,7 @@ impl<R: RoleModel> Command for Show<R> {
             for permission in assigned {
                 rows.push([
                     role.grant_guard().into(),
-                    R::TEAM.get(&role).clone(),
+                    role.team_id().unwrap_or_default(),
                     role.grant_name().into(),
                     permission.grant_name().into(),
                 ]);

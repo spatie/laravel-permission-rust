@@ -1,6 +1,6 @@
 use crate::{
-    Error, GrantModel, Identifier, PermissionConfig, PermissionModel, Result, Role, RoleModel,
-    Subject, User,
+    Error, GrantModel, Identifier, PermissionConfig, PermissionKey, PermissionModel, Result, Role,
+    RoleModel, Subject, User,
 };
 use laravel::{auth::Authenticatable, cache, db, model::Model};
 use std::marker::PhantomData;
@@ -29,6 +29,11 @@ impl<R: RoleModel> Registrar<R> {
     pub fn new(config: PermissionConfig) -> Result<Self> {
         non_empty(&config.default_guard, "default guard")?;
         non_empty(&config.cache_key, "cache key")?;
+        if config.teams && R::TEAM.is_none() {
+            return Err(laravel::Error::msg(
+                "Teams require TeamRole or a custom RoleModel with a team column.",
+            ));
+        }
         Ok(Self {
             config,
             model: PhantomData,
@@ -60,14 +65,46 @@ impl<R: RoleModel> Registrar<R> {
         self.user(Subject::for_model(model, &self.config.default_guard))
     }
 
-    pub(crate) fn team<'a>(&self, team: Option<&'a str>) -> Result<&'a str> {
+    pub(crate) fn team<'a>(&self, team: Option<&'a str>) -> Result<Option<&'a str>> {
         if team.is_some() && !self.config.teams {
             return Err(Error::TeamsNotEnabled.into());
         }
         if team == Some("") {
             return Err(Error::EmptyField("team ID").into());
         }
-        Ok(team.unwrap_or(""))
+        Ok(team)
+    }
+
+    pub(crate) fn team_assignments(
+        &self,
+        query: db::Builder,
+        team: Option<&str>,
+    ) -> Result<db::Builder> {
+        self.team(team)?;
+        Ok(if self.config.teams {
+            match team {
+                Some(team) => {
+                    query.filter(db::col(R::TEAM_FOREIGN_KEY).eq(R::TeamKey::parse(team)?))
+                }
+                None => query.filter(db::col(R::TEAM_FOREIGN_KEY).is_null()),
+            }
+        } else {
+            query
+        })
+    }
+
+    pub(crate) fn visible_roles(&self, guard: &str, team: Option<&str>) -> Result<db::Builder<R>> {
+        self.team(team)?;
+        let query = R::query().filter(R::GUARD.eq(guard));
+        Ok(if self.config.teams {
+            let column = db::col(R::TEAM.expect("validated by Registrar::new"));
+            query.filter(match team {
+                Some(team) => column.clone().is_null() | column.eq(R::TeamKey::parse(team)?),
+                None => column.is_null(),
+            })
+        } else {
+            query
+        })
     }
 
     /// Persist a permission and invalidate the catalog after commit. Duplicates error.
@@ -87,6 +124,19 @@ impl<R: RoleModel> Registrar<R> {
         non_empty(name, "name")?;
         non_empty(guard, "guard")?;
         let team_id = self.team(team)?;
+        // SQL unique indexes allow repeated NULLs; PHP rejects duplicate global roles.
+        if self.config.teams
+            && team_id.is_none()
+            && self
+                .visible_roles(guard, None)?
+                .filter(R::NAME.eq(name))
+                .exists()
+                .await?
+        {
+            return Err(laravel::Error::msg(format!(
+                "Role `{name}` already exists for guard `{guard}`."
+            )));
+        }
         R::create_role(name, guard, team_id).await
     }
 
@@ -162,7 +212,7 @@ impl<R: RoleModel> Registrar<R> {
     ) -> Result<R> {
         let identifier = identifier.into();
         let team = self.team(team)?;
-        let query = R::query().filter(R::GUARD.eq(guard) & (R::TEAM.eq("") | R::TEAM.eq(team)));
+        let query = self.visible_roles(guard, team)?;
         let query = match &identifier {
             Identifier::Name(name) => query.filter(R::NAME.eq(name.clone())),
             Identifier::Id(id) => query.filter(R::META.key.eq(id.clone())),
@@ -175,8 +225,20 @@ impl<R: RoleModel> Registrar<R> {
             }
         };
         // Prefer a team-specific role when a global role shares its name.
+        if self.config.teams
+            && let Some(team) = team
+            && let Some(role) = query
+                .clone()
+                .filter(
+                    db::col(R::TEAM.expect("validated by Registrar::new"))
+                        .eq(R::TeamKey::parse(team)?),
+                )
+                .first()
+                .await?
+        {
+            return Ok(role);
+        }
         query
-            .order_by(R::TEAM.desc())
             .first()
             .await?
             .ok_or_else(|| Error::RoleDoesNotExist(format!("{identifier:?}"), guard.into()).into())
@@ -260,7 +322,7 @@ impl<R: RoleModel> Registrar<R> {
                 db::table(table)
                     .filter(
                         db::col("model_type").eq(model_type)
-                            & db::col(R::MODEL_MORPH_KEY).eq(model_id),
+                            & db::col(R::MODEL_MORPH_KEY).eq(R::ModelKey::parse(model_id)?),
                     )
                     .delete()
                     .await?;

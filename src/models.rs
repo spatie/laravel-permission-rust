@@ -9,13 +9,18 @@ use laravel::{
 
 /// Native model key types supported by the package's migration builder.
 pub trait PermissionKey: ModelKey + Ord {
+    /// Parse a trusted subject key for correctly typed database bindings.
+    fn parse(value: &str) -> laravel::Result<Self>;
     /// Add a key column, making it the primary key when requested.
     fn column<'a>(table: &'a mut Blueprint, name: &str, primary: bool) -> &'a mut ColumnDefinition;
 }
 
 impl PermissionKey for i64 {
+    fn parse(value: &str) -> laravel::Result<Self> {
+        Ok(value.parse()?)
+    }
     fn column<'a>(table: &'a mut Blueprint, name: &str, primary: bool) -> &'a mut ColumnDefinition {
-        let column = table.big_integer(name);
+        let column = table.big_integer(name).unsigned();
         if primary {
             column.auto_increment();
         }
@@ -26,6 +31,9 @@ impl PermissionKey for i64 {
 macro_rules! text_key {
     ($key:ty, $column:ident) => {
         impl PermissionKey for $key {
+            fn parse(value: &str) -> laravel::Result<Self> {
+                Ok(value.parse()?)
+            }
             fn column<'a>(
                 table: &'a mut Blueprint,
                 name: &str,
@@ -91,8 +99,12 @@ pub trait PermissionModel: GrantModel + laravel::model::IntoKeys<Self> {
 pub trait RoleModel: GrantModel {
     /// Permission model sharing this role model's key type.
     type Permission: PermissionModel<Key = Self::Key>;
-    /// Team column; an empty string denotes a global role.
-    const TEAM: Column<Self, String>;
+    /// Key stored in polymorphic user pivots, independent of role/permission keys.
+    type ModelKey: PermissionKey;
+    /// Key stored in team columns, independent of user and role keys.
+    type TeamKey: PermissionKey;
+    /// Nullable team column, absent on models for installations without teams.
+    const TEAM: Option<&'static str> = None;
     /// Polymorphic pivot table for user roles.
     const MODEL_ROLES: &'static str = "model_has_roles";
     /// Pivot table joining roles to permissions.
@@ -105,11 +117,15 @@ pub trait RoleModel: GrantModel {
     const MODEL_MORPH_KEY: &'static str = "model_id";
     /// Team key column in polymorphic pivots.
     const TEAM_FOREIGN_KEY: &'static str = "team_id";
-    /// Persist a role using the native ORM; `team` is empty for global roles.
+    /// Return the role's team key, or `None` for a global role.
+    fn team_id(&self) -> Option<String> {
+        None
+    }
+    /// Persist a role using the native ORM; `None` creates a global role.
     fn create_role(
         name: &str,
         guard: &str,
-        team: &str,
+        team: Option<&str>,
     ) -> impl Future<Output = laravel::Result<Self>> + Send;
     /// Native relation using the same pivot names as the constants above.
     fn permission_relation(&self) -> ManyToMany<Self, Self::Permission>;
@@ -131,6 +147,10 @@ pub struct Permission {
     pub name: String,
     /// Authorization namespace, independent of the session guard.
     pub guard_name: String,
+    /// Creation time, nullable in PHP's migration.
+    pub created_at: Option<laravel::time::Timestamp>,
+    /// Last update time, nullable in PHP's migration.
+    pub updated_at: Option<laravel::time::Timestamp>,
     /// Inverse native role relation.
     #[belongs_to_many(
         table = "role_has_permissions",
@@ -140,7 +160,7 @@ pub struct Permission {
     pub roles: BelongsToMany<Role>,
 }
 
-/// A persisted role; an empty team ID denotes a global role.
+/// A persisted role for the PHP schema with teams disabled.
 #[model(table = "roles")]
 pub struct Role {
     /// Persisted integer key.
@@ -149,8 +169,10 @@ pub struct Role {
     pub name: String,
     /// Authorization namespace, independent of the session guard.
     pub guard_name: String,
-    /// Empty for a global role, otherwise the team's string key.
-    pub team_id: String,
+    /// Creation time, nullable in PHP's migration.
+    pub created_at: Option<laravel::time::Timestamp>,
+    /// Last update time, nullable in PHP's migration.
+    pub updated_at: Option<laravel::time::Timestamp>,
     /// Native relation to this role's permissions.
     #[belongs_to_many(
         table = "role_has_permissions",
@@ -163,18 +185,21 @@ pub struct Role {
 impl GrantModel for Role {
     const NAME: Column<Self, String> = Self::name;
     const GUARD: Column<Self, String> = Self::guard_name;
+    fn additional_columns(table: &mut Blueprint) {
+        table.timestamps();
+    }
     fn query() -> Builder<Self> {
         Self::query()
     }
 }
 impl RoleModel for Role {
     type Permission = Permission;
-    const TEAM: Column<Self, String> = Self::team_id;
-    async fn create_role(name: &str, guard: &str, team: &str) -> laravel::Result<Self> {
+    type ModelKey = i64;
+    type TeamKey = i64;
+    async fn create_role(name: &str, guard: &str, _team: Option<&str>) -> laravel::Result<Self> {
         create!(Role {
             name,
             guard_name: guard,
-            team_id: team
         })
         .await
     }
@@ -182,9 +207,74 @@ impl RoleModel for Role {
         self.permissions()
     }
 }
+
+/// A persisted role for the PHP schema with teams enabled.
+#[model(table = "roles", morph = "role")]
+pub struct TeamRole {
+    /// Persisted integer key.
+    pub id: i64,
+    /// Role name within the guard and team namespace.
+    pub name: String,
+    /// Authorization namespace.
+    pub guard_name: String,
+    /// Creation time, nullable in PHP's migration.
+    pub created_at: Option<laravel::time::Timestamp>,
+    /// Last update time, nullable in PHP's migration.
+    pub updated_at: Option<laravel::time::Timestamp>,
+    /// `NULL` denotes a global role, usable in any team.
+    pub team_id: Option<i64>,
+    /// Native relation to this role's permissions.
+    #[belongs_to_many(
+        table = "role_has_permissions",
+        foreign_join_key = "role_id",
+        related_join_key = "permission_id"
+    )]
+    pub permissions: BelongsToMany<Permission>,
+}
+
+impl GrantModel for TeamRole {
+    const NAME: Column<Self, String> = Self::name;
+    const GUARD: Column<Self, String> = Self::guard_name;
+    fn additional_columns(table: &mut Blueprint) {
+        table.timestamps();
+    }
+    fn query() -> Builder<Self> {
+        Self::query()
+    }
+}
+impl RoleModel for TeamRole {
+    type Permission = Permission;
+    type ModelKey = i64;
+    type TeamKey = i64;
+    const TEAM: Option<&'static str> = Some("team_id");
+    fn team_id(&self) -> Option<String> {
+        self.team_id.map(|id| id.to_string())
+    }
+    async fn create_role(name: &str, guard: &str, team: Option<&str>) -> laravel::Result<Self> {
+        let team_id = team.map(str::parse::<i64>).transpose()?;
+        create!(TeamRole {
+            name,
+            guard_name: guard,
+            team_id
+        })
+        .await
+    }
+    fn permission_relation(&self) -> ManyToMany<Self, Permission> {
+        self.permissions()
+    }
+}
+
+impl From<&TeamRole> for Identifier {
+    fn from(value: &TeamRole) -> Self {
+        value.identifier()
+    }
+}
 impl GrantModel for Permission {
     const NAME: Column<Self, String> = Self::name;
     const GUARD: Column<Self, String> = Self::guard_name;
+    fn additional_columns(table: &mut Blueprint) {
+        table.timestamps();
+    }
     fn query() -> Builder<Self> {
         Self::query()
     }

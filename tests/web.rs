@@ -4,7 +4,7 @@ mod support;
 
 use laravel::testing::prelude::*;
 use serde_json::json;
-use spatie_permission::{PermissionConfig, PermissionRegistrar, Subject};
+use spatie_permission::{PermissionConfig, Subject};
 use support::*;
 
 #[laravel::test]
@@ -24,7 +24,11 @@ async fn credentials_session_cookies_authentication_permissions_and_policies() -
         let edit = registrar.create_permission("edit articles", "web").await?;
         registrar.create_permission("edit articles", "api").await?;
         role.give_permission_to(&edit).await?;
-        registrar.for_model(&writer)?.assign_role(&role).await?;
+        registrar
+            .for_model(&writer)?
+            .for_team(1)?
+            .assign_role(&role)
+            .await?;
         let team_permission = registrar.create_permission("team articles", "web").await?;
         let team_role = registrar
             .create_role("team writer", "web", Some("17"))
@@ -105,12 +109,16 @@ async fn credentials_session_cookies_authentication_permissions_and_policies() -
         .assert_forbidden();
 
     app.scope(async || {
-        let registrar = PermissionRegistrar::default();
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
         let model = Account::query()
             .filter(Account::email.eq("writer@example.test"))
             .first_or_fail()
             .await?;
-        registrar.for_model(&model)?.remove_role("writer").await?;
+        registrar
+            .for_model(&model)?
+            .for_team(1)?
+            .remove_role("writer")
+            .await?;
         Ok::<_, laravel::Error>(())
     })
     .await?;
@@ -123,17 +131,18 @@ async fn credentials_session_cookies_authentication_permissions_and_policies() -
         .await
         .assert_forbidden();
     app.scope(async || {
-        let registrar = PermissionRegistrar::default();
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
         let model = Account::query()
             .filter(Account::email.eq("writer@example.test"))
             .first_or_fail()
             .await?;
         registrar
             .for_model(&model)?
+            .for_team(1)?
             .give_permission_to("edit articles")
             .await?;
         registrar
-            .user(Subject::new("account", model.id, "api"))?
+            .user(Subject::new("account", model.id, "api").for_team(1))?
             .give_permission_to("edit articles")
             .await?;
         Ok::<_, laravel::Error>(())

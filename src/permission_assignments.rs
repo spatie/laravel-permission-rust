@@ -25,26 +25,28 @@ impl<R: RoleModel> Registrar<R> {
 }
 
 impl<R: RoleModel> PermissionAssignments<'_, R> {
+    fn assignments(&self, team: Option<&str>) -> Result<db::Builder> {
+        self.registrar.team_assignments(
+            db::table(R::Permission::MODEL_PERMISSIONS)
+                .filter(col(R::PERMISSION_PIVOT_KEY).eq(self.permission.grant_key())),
+            team,
+        )
+    }
+
     /// List directly assigned subjects of one morph type and team, ordered by model ID.
     pub async fn models(&self, model_type: &str, team: Option<&str>) -> Result<Vec<Subject>> {
         self.registrar.permission(&self.permission).await?;
-        let assignments: Vec<Assignment> = db::table(R::Permission::MODEL_PERMISSIONS)
-            .filter(
-                col(R::PERMISSION_PIVOT_KEY).eq(self.permission.grant_key())
-                    & col("guard_name").eq(self.permission.grant_guard())
-                    & col("model_type").eq(model_type)
-                    & col(R::TEAM_FOREIGN_KEY).eq(self.registrar.team(team)?),
-            )
-            .select((
-                "model_type",
-                col(R::MODEL_MORPH_KEY).alias("model_id"),
-                "guard_name",
-                col(R::TEAM_FOREIGN_KEY).alias("team_id"),
-            ))
+        let assignments: Vec<Assignment<R::ModelKey>> = self
+            .assignments(team)?
+            .filter(col("model_type").eq(model_type))
+            .select(("model_type", col(R::MODEL_MORPH_KEY).alias("model_id")))
             .order_by(R::MODEL_MORPH_KEY)
             .get()
             .await?;
-        Ok(assignments.into_iter().map(Assignment::subject).collect())
+        Ok(assignments
+            .into_iter()
+            .map(|row| row.subject(self.permission.grant_guard(), team))
+            .collect())
     }
 
     /// Grant to trusted model IDs atomically, without checking model existence.
@@ -97,29 +99,20 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
     pub async fn sync_models(&self, subjects: &[Subject], team: Option<&str>) -> Result<()> {
         let team = self.registrar.team(team)?;
         for subject in subjects {
-            if subject.team_id.as_deref().unwrap_or("") != team {
+            if subject.team_id.as_deref() != team {
                 return Err(crate::Error::TeamDoesNotMatch.into());
             }
         }
         db::transaction(async |_| {
             self.registrar.permission(&self.permission).await?;
             self.assign_to_models(subjects).await?;
-            let existing: Vec<Assignment> = db::table(R::Permission::MODEL_PERMISSIONS)
-                .filter(
-                    col(R::PERMISSION_PIVOT_KEY).eq(self.permission.grant_key())
-                        & col("guard_name").eq(self.permission.grant_guard())
-                        & col(R::TEAM_FOREIGN_KEY).eq(team),
-                )
-                .select((
-                    "model_type",
-                    col(R::MODEL_MORPH_KEY).alias("model_id"),
-                    "guard_name",
-                    col(R::TEAM_FOREIGN_KEY).alias("team_id"),
-                ))
+            let existing: Vec<Assignment<R::ModelKey>> = self
+                .assignments(team)?
+                .select(("model_type", col(R::MODEL_MORPH_KEY).alias("model_id")))
                 .get()
                 .await?;
             for assignment in existing {
-                let subject = assignment.subject();
+                let subject = assignment.subject(self.permission.grant_guard(), team);
                 if !subjects.iter().any(|desired| {
                     desired.model_type == subject.model_type && desired.id == subject.id
                 }) {

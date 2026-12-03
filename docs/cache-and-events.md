@@ -20,6 +20,13 @@ the listing can remain stale until commit. Cache misses are stored only after co
 names cannot populate the shared cache. Do not use that listing to make authorization decisions.
 Cache backend errors propagate. A post-commit reset failure does not undo committed database writes.
 
+When PHP and Rust share a database/cache store, keep Rust's `spatie.permission.names` distinct
+from PHP's `spatie.permission.cache`. They contain different payload formats. A Rust write
+does not invalidate PHP's cache or loaded Eloquent relations. Reset PHP's permission cache
+(`php artisan permission:cache-reset`) and clear/reload its loaded role/permission relations
+after external grant changes, especially in long-running workers. Rust authorization itself
+reads current database rows and does not depend on this catalog.
+
 Set `events_enabled: true` to dispatch events through Laravel's real event dispatcher:
 
 - `RoleAttached` and `RoleDetached` for user role changes.

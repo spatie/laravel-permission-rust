@@ -1,6 +1,6 @@
 use crate::{
-    Error, GrantModel, Identifier, Permission, PermissionRegistrar, Registrar, Result, Role,
-    RoleModel, Subject,
+    Error, GrantModel, Identifier, Permission, Registrar, Result, Role, RoleModel, Subject,
+    TeamRole,
 };
 use laravel::db::{self, col};
 use laravel::model::Model;
@@ -21,20 +21,18 @@ pub(crate) enum Change {
 }
 
 #[derive(db::FromRow)]
-pub(crate) struct Assignment {
+pub(crate) struct Assignment<K> {
     pub model_type: String,
-    pub model_id: String,
-    pub guard_name: String,
-    pub team_id: String,
+    pub model_id: K,
 }
 
-impl Assignment {
-    pub fn subject(self) -> Subject {
+impl<K: ToString> Assignment<K> {
+    pub fn subject(self, guard: &str, team: Option<&str>) -> Subject {
         Subject {
             model_type: self.model_type,
-            id: self.model_id,
-            guard: self.guard_name,
-            team_id: (!self.team_id.is_empty()).then_some(self.team_id),
+            id: self.model_id.to_string(),
+            guard: guard.into(),
+            team_id: team.map(str::to_owned),
         }
     }
 }
@@ -224,8 +222,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                 .await?;
             if self.registrar.config.events_enabled {
                 let mut subject = Subject::new(R::META.morph, role.grant_key(), role.grant_guard());
-                subject.team_id =
-                    (!R::TEAM.get(&role).is_empty()).then(|| R::TEAM.get(&role).clone());
+                subject.team_id = role.team_id();
                 crate::events::changed(
                     subject,
                     "permission_id",
@@ -240,29 +237,26 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
     }
 
     fn assignments(&self, team: Option<&str>) -> Result<db::Builder> {
-        Ok(db::table(R::MODEL_ROLES).filter(
-            col(R::ROLE_PIVOT_KEY).eq(self.role.grant_key())
-                & col("guard_name").eq(self.role.grant_guard())
-                & col(R::TEAM_FOREIGN_KEY).eq(self.registrar.team(team)?),
-        ))
+        self.registrar.team_assignments(
+            db::table(R::MODEL_ROLES).filter(col(R::ROLE_PIVOT_KEY).eq(self.role.grant_key())),
+            team,
+        )
     }
 
     /// List assigned subjects of one morph type in the selected team, ordered by model ID.
     pub async fn models(&self, model_type: &str, team: Option<&str>) -> Result<Vec<Subject>> {
         self.persisted().await?;
-        let assignments: Vec<Assignment> = self
+        let assignments: Vec<Assignment<R::ModelKey>> = self
             .assignments(team)?
             .filter(col("model_type").eq(model_type))
-            .select((
-                "model_type",
-                col(R::MODEL_MORPH_KEY).alias("model_id"),
-                "guard_name",
-                col(R::TEAM_FOREIGN_KEY).alias("team_id"),
-            ))
+            .select(("model_type", col(R::MODEL_MORPH_KEY).alias("model_id")))
             .order_by(R::MODEL_MORPH_KEY)
             .get()
             .await?;
-        Ok(assignments.into_iter().map(Assignment::subject).collect())
+        Ok(assignments
+            .into_iter()
+            .map(|row| row.subject(self.role.grant_guard(), team))
+            .collect())
     }
 
     /// Attach this role to trusted model IDs in one team, without checking model existence.
@@ -323,18 +317,13 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
         db::transaction(async |_| {
             // Keep the nested transaction future off callers' limited stacks.
             Box::pin(self.assign_to_models(subjects)).await?;
-            let existing: Vec<Assignment> = self
+            let existing: Vec<Assignment<R::ModelKey>> = self
                 .assignments(team)?
-                .select((
-                    "model_type",
-                    col(R::MODEL_MORPH_KEY).alias("model_id"),
-                    "guard_name",
-                    col(R::TEAM_FOREIGN_KEY).alias("team_id"),
-                ))
+                .select(("model_type", col(R::MODEL_MORPH_KEY).alias("model_id")))
                 .get()
                 .await?;
             for assignment in existing {
-                let subject = assignment.subject();
+                let subject = assignment.subject(self.role.grant_guard(), team);
                 if !subjects.iter().any(|desired| {
                     desired.model_type == subject.model_type && desired.id == subject.id
                 }) {
@@ -350,47 +339,53 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
     }
 }
 
-impl Role {
-    /// Grant through Laravel's actual many-to-many relation, checking both persisted guards.
-    pub async fn give_permission_to(&self, permission: &Permission) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .give_permission_to(permission)
-            .await
-    }
+macro_rules! role_helpers {
+    ($role:ty) => {
+        impl $role {
+            /// Grant through Laravel's actual many-to-many relation, checking both persisted guards.
+            pub async fn give_permission_to(&self, permission: &Permission) -> Result<()> {
+                laravel::resolve::<Registrar<Self>>()
+                    .await?
+                    .role(self)
+                    .await?
+                    .give_permission_to(permission)
+                    .await
+            }
 
-    /// Attach permissions using the application's configured default-model registrar.
-    pub async fn give_permissions_to(
-        &self,
-        permissions: impl IntoIterator<Item = impl Into<Identifier>>,
-    ) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .give_permissions_to(permissions)
-            .await
-    }
+            /// Attach permissions using the application's configured default-model registrar.
+            pub async fn give_permissions_to(
+                &self,
+                permissions: impl IntoIterator<Item = impl Into<Identifier>>,
+            ) -> Result<()> {
+                laravel::resolve::<Registrar<Self>>()
+                    .await?
+                    .role(self)
+                    .await?
+                    .give_permissions_to(permissions)
+                    .await
+            }
 
-    /// Detach a permission using the application's configured default-model registrar.
-    pub async fn revoke_permission_to(&self, permission: &Permission) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .revoke_permission_to(permission)
-            .await
-    }
+            /// Detach a permission using the application's configured default-model registrar.
+            pub async fn revoke_permission_to(&self, permission: &Permission) -> Result<()> {
+                laravel::resolve::<Registrar<Self>>()
+                    .await?
+                    .role(self)
+                    .await?
+                    .revoke_permission_to(permission)
+                    .await
+            }
 
-    /// Replace permissions using the application's configured default-model registrar.
-    pub async fn sync_permissions(&self, permissions: &[Permission]) -> Result<()> {
-        laravel::resolve::<PermissionRegistrar>()
-            .await?
-            .role(self)
-            .await?
-            .sync_permissions(permissions.iter())
-            .await
-    }
+            /// Replace permissions using the application's configured default-model registrar.
+            pub async fn sync_permissions(&self, permissions: &[Permission]) -> Result<()> {
+                laravel::resolve::<Registrar<Self>>()
+                    .await?
+                    .role(self)
+                    .await?
+                    .sync_permissions(permissions.iter())
+                    .await
+            }
+        }
+    };
 }
+role_helpers!(Role);
+role_helpers!(TeamRole);

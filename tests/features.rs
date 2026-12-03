@@ -8,10 +8,12 @@ use laravel::{
     testing::MakesConsoleRequests,
 };
 use spatie_permission::{
-    AssignmentChanged, PermissionAttached, PermissionConfig, PermissionDetached,
-    PermissionRegistrar, Role, RoleAttached, RoleDetached, Subject, Wildcard, WildcardPermission,
+    AssignmentChanged, PermissionAttached, PermissionConfig, PermissionDetached, Registrar,
+    RoleAttached, RoleDetached, Subject, TeamRole as Role, Wildcard, WildcardPermission,
 };
 use std::sync::Arc;
+
+type PermissionRegistrar = Registrar<Role>;
 
 #[model(table = "accounts")]
 #[derive(laravel::auth::Authenticatable)]
@@ -90,7 +92,7 @@ async fn native_account_deletion_cleans_all_teams_and_rolls_back_with_the_accoun
 async fn unknown_roles_deny_and_direct_checks_do_not_include_inherited_grants()
 -> laravel::Result<()> {
     let registrar = laravel::resolve::<PermissionRegistrar>().await?;
-    let user = registrar.user(Subject::new("account", 42, "web"))?;
+    let user = registrar.user(Subject::new("account", 42, "web").for_team(1))?;
     let role = registrar.create_role("writer", "web", None).await?;
     for name in ["edit-articles", "edit-news", "edit-blog"] {
         registrar.create_permission(name, "web").await?;
@@ -277,7 +279,7 @@ async fn role_checks_and_events_use_the_selected_registrar_and_commit_boundaries
     role.sync_permissions(&[publish]).await?;
     assert!(!assignments.has_permission_to("edit").await?);
     events.assert_dispatched_where::<PermissionDetached>(|event| event.ids == [edit.id]);
-    let user = registrar.user(Subject::new("account", 17, "web"))?;
+    let user = registrar.user(Subject::new("account", 17, "web").for_team(1))?;
     user.assign_role(&role).await?;
     user.remove_role(&role).await?;
     events
@@ -311,6 +313,7 @@ impl Wildcard for ColonWildcard {
 async fn custom_wildcards_apply_to_users_and_roles_without_crossing_deep_boundaries()
 -> laravel::Result<()> {
     let registrar = PermissionRegistrar::new(PermissionConfig {
+        teams: true,
         enable_wildcard_permission: true,
         wildcard: Arc::new(ColonWildcard),
         ..Default::default()
@@ -323,7 +326,7 @@ async fn custom_wildcards_apply_to_users_and_roles_without_crossing_deep_boundar
     assignments
         .give_permission_to("posts:edit,view:1,9")
         .await?;
-    let user = registrar.user(Subject::new("account", 1, "web"))?;
+    let user = registrar.user(Subject::new("account", 1, "web").for_team(1))?;
     user.assign_role(&role).await?;
     for (requested, expected) in [
         ("posts:edit:9", true),

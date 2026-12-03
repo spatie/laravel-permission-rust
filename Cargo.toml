@@ -1,6 +1,6 @@
 [package]
 name = "spatie-laravel-permission"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.99"
 description = "Associate users with roles and permissions"
@@ -11,7 +11,7 @@ documentation = "https://spatie.be/docs/laravel-permission-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie", "permissions", "roles"]
 categories = ["authentication"]
-include = ["/src/", "/tests/", "/scripts/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
+include = ["/src/", "/tests/", "!/tests/php/vendor/", "/scripts/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
 
 [lib]
 name = "spatie_permission"

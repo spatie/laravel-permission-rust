@@ -32,7 +32,6 @@ pub struct AppRole {
     pub id: Uuid,
     pub name: String,
     pub guard_name: String,
-    pub team_id: String,
     #[belongs_to_many(table = "app_role_permissions", foreign_join_key = "role_id", related_join_key = "permission_id")]
     pub permissions: BelongsToMany<AppPermission>,
 }
@@ -55,11 +54,12 @@ impl GrantModel for AppRole {
 }
 impl RoleModel for AppRole {
     type Permission = AppPermission;
-    const TEAM: Column<Self, String> = Self::team_id;
+    type ModelKey = Uuid;
+    type TeamKey = i64;
     const MODEL_ROLES: &'static str = "app_model_roles";
     const ROLE_PERMISSIONS: &'static str = "app_role_permissions";
-    async fn create_role(name: &str, guard: &str, team: &str) -> laravel::Result<Self> {
-        create!(AppRole { name, guard_name: guard, team_id: team }).await
+    async fn create_role(name: &str, guard: &str, _team: Option<&str>) -> laravel::Result<Self> {
+        create!(AppRole { name, guard_name: guard }).await
     }
     fn permission_relation(&self) -> ManyToMany<Self, AppPermission> { self.permissions() }
 }
@@ -92,7 +92,15 @@ Install `service_provider::<Account, AppRole>()` and use `PermissionMiddleware<A
 routes. Policies resolve that same `Registrar<AppRole>` type.
 Give each database/model set its own cache key when sharing a store.
 
-`GrantModel::NAME`, `GUARD` and `RoleModel::TEAM` may point to differently named string columns.
+`GrantModel::NAME` and `GUARD` may point to differently named string columns.
+`RoleModel::ModelKey` selects the account/morph ID type independently of role/permission keys.
+`TeamKey` selects the team ID type, usually `i64`. For teams, add a nullable field such as
+`pub tenant_id: Option<i64>`, set `const TEAM: Option<&'static str> = Some("tenant_id")`,
+implement `team_id()` returning `self.tenant_id.map(|id| id.to_string())`, and parse the optional
+factory argument into that field. Leave `TEAM` at `None` when the role table has no team column.
+`migrate_for` reads `PermissionConfig::teams` to decide whether assignment pivots need team columns;
+it rejects a teams-enabled migration when the role model has no team column.
+
 The primary key and table name come from native model metadata, including `#[key]` and
 `#[column("...")]`. Pivot table names come from the model traits. Override these `RoleModel`
 constants to select pivot columns:
@@ -101,6 +109,11 @@ constants to select pivot columns:
 - `PERMISSION_PIVOT_KEY`, default `permission_id`.
 - `MODEL_MORPH_KEY`, default `model_id`.
 - `TEAM_FOREIGN_KEY`, default `team_id`.
+
+For shared PHP data, also match PHP's morph map or fully qualified model class name. Use
+`#[model(table = "users", morph = "App\\Models\\User")]` on the account model, or construct
+`Subject::new("App\\Models\\User", id, "web")` explicitly. The stored morph string is an exact
+match, not a Rust class-name translation.
 
 Keep native relation attributes consistent with those names. Migrations, queries, bulk helpers,
 cleanup and events all use the same selection. Models and pivots must use the application's

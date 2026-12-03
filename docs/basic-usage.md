@@ -5,8 +5,11 @@ weight: 3
 
 # Roles and permissions
 
+The example below uses teams. For a teams-disabled application, use `PermissionRegistrar`
+instead of `Registrar<TeamRole>`, leave `teams` false and omit the team arguments.
+
 ```rust
-use spatie_permission::{Identifier, PermissionConfig, PermissionRegistrar, Subject};
+use spatie_permission::{Identifier, PermissionConfig, Registrar, Subject, TeamRole};
 
 # fn main() -> laravel::Result<()> {
 # tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
@@ -14,10 +17,11 @@ use spatie_permission::{Identifier, PermissionConfig, PermissionRegistrar, Subje
 # let app = laravel::Application::configure().for_testing(directory.path())
 #     .with_env("DB_CONNECTION", "sqlite")
 #     .with_env("DATABASE_URL", format!("sqlite://{}?mode=rwc", directory.path().join("app.sqlite").display()))
+#     .with_config(|sections, _| { sections.set(PermissionConfig { teams: true, ..Default::default() }); })
 #     .create();
 # app.scope(async || {
 # laravel::db::transaction(async |tx| spatie_permission::migrate(tx).await).await?;
-let registrar = PermissionRegistrar::new(PermissionConfig { teams: true, ..Default::default() })?;
+let registrar = Registrar::<TeamRole>::new(PermissionConfig { teams: true, ..Default::default() })?;
 let edit = registrar.create_permission("edit articles", "web").await?;
 let writer = registrar.create_role("writer", "web", Some("17")).await?;
 registrar.role(&writer).await?.give_permission_to(&edit).await?;
@@ -56,11 +60,26 @@ Convenience methods on the supplied `Role` resolve the application's configured 
 use `registrar.role` when working with an explicit registrar or custom model set.
 
 Guards partition permissions and roles. `guard_name` is not a session-guard selector. Subject
-guard and persisted model guard must agree. Teams must be enabled in `PermissionConfig` before
-using `for_team`. Global roles have an empty `team_id`; team-specific roles are visible only in
-that team, and assignments of global roles are still scoped to the user's current team. When
-both share a name, lookup prefers the team-specific role. An explicit empty team ID is invalid.
+guard and persisted model guard must agree. The guard comes from the role or permission row,
+never from a pivot column. Syncing a subject's grants preserves other guards' assignments.
+
+## Teams
+
+Enable `PermissionConfig::teams` before migrating or using `for_team`. Install
+`service_provider::<Account, TeamRole>()`, resolve `Registrar<TeamRole>` and use
+`PermissionMiddleware<Account, TeamRole>` consistently. The teams-disabled `Role` model has no
+team field because PHP does not create that column when teams are off.
+
+`create_role(name, guard, None)` creates a global role with a NULL `team_id`.
+Team-specific roles are visible only in their team, and assignments of global roles are still
+scoped to the user's current team. Select a non-empty team before assigning roles or direct
+permissions, including global roles; PHP's team pivot key is non-nullable. When both share a
+name, lookup prefers the team-specific role. An explicit empty team ID is invalid.
 The application must validate team membership before constructing the context.
+Switch contexts with `user.for_team(29)?`. Queries read current rows, so there is no Rust
+relation cache to clear. Team and morph filters also apply to sync, bulk operations and user scopes.
+
+## Wildcard permissions
 
 Set `enable_wildcard_permission: true` to use grants such as `articles.*.create,edit`. They match
 `articles.17.edit` but not `articles.17.delete`. Prefix grants imply descendants. Requested names
