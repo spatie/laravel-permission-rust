@@ -50,7 +50,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.99.0
       - name: Authenticate Git dependencies when configured
         shell: bash
         run: if [ -n "$GH_TOKEN" ]; then gh auth setup-git; fi
