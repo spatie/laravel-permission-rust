@@ -1683,7 +1683,7 @@ dependencies = [
  "laravel-rust-console",
  "laravel-rust-core",
  "laravel-rust-database",
- "laravel-rust-database-macros 0.2.0",
+ "laravel-rust-database-macros",
  "laravel-rust-events",
  "laravel-rust-feature",
  "laravel-rust-http",
@@ -1863,7 +1863,7 @@ dependencies = [
  "inventory",
  "jiff 1.0.3",
  "laravel-rust-core",
- "laravel-rust-database-macros 0.2.0",
+ "laravel-rust-database-macros",
  "percent-encoding",
  "regex",
  "serde",
@@ -1882,23 +1882,11 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-database-macros"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c318b5ff27a770e788740933f6c37e16ee85adba6becec56239d20f1cbdf74ff"
-dependencies = [
- "laravel-rust-macro-support 0.1.5",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "laravel-rust-database-macros"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03319fa0b6ad728debce0659cc01bbaac9c133f8fe896bfc791e2ab518822dae"
 dependencies = [
- "laravel-rust-macro-support 0.2.0",
+ "laravel-rust-macro-support",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -2014,18 +2002,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22fb4b0a4c2211d22c0f5b10b1ddac656185f0d9fe55b7657fa9617398f2a9ab"
 dependencies = [
- "laravel-rust-macro-support 0.2.0",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "laravel-rust-macro-support"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17554f30e8b86967d6a552a8735486b37f8db555a013decc55c298d0facec709"
-dependencies = [
+ "laravel-rust-macro-support",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -2048,7 +2025,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b937fd944410942a89ac2cc4303cc68d6084a9ea8a3e42b876ca0fb51cd6916b"
 dependencies = [
- "laravel-rust-macro-support 0.2.0",
+ "laravel-rust-macro-support",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -2060,7 +2037,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93c41f4ef44932cd145e73a2e6df11015821a9d37df7269bdad78119ccf62b27"
 dependencies = [
- "laravel-rust-macro-support 0.2.0",
+ "laravel-rust-macro-support",
  "pluralizer",
  "proc-macro2",
  "quote",
@@ -2130,7 +2107,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "212ff930d6bc934754c63278a1d370c232b98cbd8e233fc21d0acfcb586113c5"
 dependencies = [
- "laravel-rust-macro-support 0.2.0",
+ "laravel-rust-macro-support",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -2213,7 +2190,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f4b3091f51509f119a0b7b20037092b274dd4c9d5407642ff87470fe9898018"
 dependencies = [
  "jiff 1.0.3",
- "laravel-rust-macro-support 0.2.0",
+ "laravel-rust-macro-support",
  "proc-macro2",
  "quote",
  "regex",
@@ -3212,7 +3189,7 @@ name = "spatie-laravel-permission"
 version = "0.1.4"
 dependencies = [
  "laravel-rust",
- "laravel-rust-database-macros 0.1.5",
+ "laravel-rust-database-macros",
  "serde",
  "serde_json",
  "spatie-laravel-package-tools",
