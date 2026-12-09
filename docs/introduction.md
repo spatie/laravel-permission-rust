@@ -18,6 +18,6 @@ and [custom models and IDs](models-and-ids.md) cover administrative and applicat
 Authorization reads persisted grants on each check. See [cache and events](cache-and-events.md)
 for transaction behavior and [integration tests](testing.md) for the tested database and HTTP setup.
 
-The package uses `laravel-rust` >=0.1.0, <1.0 and Rust 1.99+. Install
-[`spatie-laravel-permission` 0.1.2 from crates.io](https://crates.io/crates/spatie-laravel-permission).
+The package uses `laravel-rust` >=0.3.0, <1.0 and Rust 1.99+. Install
+[`spatie-laravel-permission` 0.1.5 from crates.io](https://crates.io/crates/spatie-laravel-permission).
 Only SQLite is currently tested.

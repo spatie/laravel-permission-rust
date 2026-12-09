@@ -64,7 +64,7 @@ impl RoleModel for AppRole {
     fn permission_relation(&self) -> ManyToMany<Self, AppPermission> { self.permissions() }
 }
 
-async fn migration(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+async fn migration(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
     spatie_permission::migrate_for::<AppRole>(tx).await
 }
 

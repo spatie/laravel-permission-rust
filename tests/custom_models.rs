@@ -23,7 +23,7 @@ struct Credentials {
 }
 
 fn migrations() -> db::Migrations {
-    laravel_rust_database_macros::migrations!("tests/custom_migrations")
+    spatie_package_tools::migrations!("tests/custom_migrations")
 }
 
 macro_rules! custom_models {
@@ -113,7 +113,7 @@ macro_rules! custom_models {
                 Ok("Logged in")
             }
 
-            pub async fn migrate(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+            pub async fn migrate(tx: &mut db::Transaction<'_>) -> laravel::Result<()> {
                 spatie_permission::migrate_for::<Role>(tx).await?;
                 tx.schema().create($accounts, |table| {
                     Key::column(table, "id", true);

@@ -194,7 +194,7 @@ async fn php_team_rows_use_null_global_roles_and_guardless_pivots() -> laravel::
         .create();
     app.scope(async || {
         db::default_connection()?
-            .query(db::sqlx::AssertSqlSafe(include_str!("php/teams.sql")))
+            .query(db::AssertSqlSafe(include_str!("php/teams.sql")))
             .unprepared()
             .await?;
         let registrar = Registrar::<TeamRole>::new(PermissionConfig {

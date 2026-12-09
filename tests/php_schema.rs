@@ -19,7 +19,7 @@ async fn php_rows_without_teams_are_visible_and_writable() -> laravel::Result<()
         .create();
     app.scope(async || {
         db::default_connection()?
-            .query(db::sqlx::AssertSqlSafe(include_str!("php/no-teams.sql")))
+            .query(db::AssertSqlSafe(include_str!("php/no-teams.sql")))
             .unprepared()
             .await?;
         let registrar = PermissionRegistrar::default();

@@ -5,13 +5,13 @@ weight: 2
 
 # Install and connect the application
 
-Install version 0.1.2 from crates.io.
+Install version 0.1.5 from crates.io.
 Rust 1.99+ is required by the framework.
 
 ```toml
 [dependencies]
-spatie-laravel-permission = "0.1.2"
-laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
+spatie-laravel-permission = "0.1.5"
+laravel = { package = "laravel-rust", version = ">=0.3.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
 The package enables only Laravel's backend-neutral `database` feature. Select
@@ -61,7 +61,7 @@ registrar's constructor.
 In a new application, register a migration file in your application's migrations directory:
 
 ```rust,no_run
-pub async fn up(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn up(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
     spatie_permission::migrate(tx).await
 }
 ```
@@ -82,6 +82,10 @@ With teams enabled, set `PermissionConfig::teams = true` and use `TeamRole` in t
 team ID on assignment pivots. There is no `guard_name` on pivots. Rust does not translate model
 class names automatically or read PHP's serialized permission cache. See [teams](basic-usage.md#teams)
 and [cache](cache-and-events.md) before running mixed PHP/Rust workers.
+
+## Upgrading from Rust 0.1.4
+
+Version 0.1.5 requires Laravel Rust 0.3 and package-tools 0.1.8. Replace `AnyTransaction` with `laravel::db::Transaction` in migration wrappers. Programmatic connections use Laravel's `config::database` options rather than SQLx options. Permission checks and the stored schema are unchanged.
 
 ## Upgrading from Rust 0.1.0 or 0.1.1
 

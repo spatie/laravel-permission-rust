@@ -1,11 +1,11 @@
 use crate::{GrantModel, PermissionKey, PermissionModel, Role, RoleModel, TeamRole};
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 use laravel::model::Model;
 
 /// Create the permission tables in a real Laravel migration transaction.
 ///
 /// Call this from a file included by `laravel::db::migrations!`.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if laravel::config()
         .get::<crate::PermissionConfig>()
         .is_some_and(|config| config.teams)
@@ -17,7 +17,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// Create tables for native application models, including their selected keys and columns.
-pub async fn migrate_for<R: RoleModel>(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate_for<R: RoleModel>(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let teams = laravel::config()
         .get::<crate::PermissionConfig>()
         .is_some_and(|config| config.teams);

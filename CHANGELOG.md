@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Support Laravel Rust 0.3's concrete transaction and safe SQL types. Thanks to Mohamed Elkmeshi (@MElkmeshi) for the migration.
+- Require Laravel Rust 0.3 and package-tools 0.1.8 for native migrations.
+- Refresh locked dependencies to remove yanked versions.
+
 ## 0.1.4
 
 - Add `PhpPermissionCache::prefix` (`PERMISSION_PHP_CACHE_PREFIX`) to forget PHP's permission cache when PHP's cache prefix differs from Rust's `CACHE_PREFIX`. Database stores are supported, and Redis stores with the new `redis` feature.

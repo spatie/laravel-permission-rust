@@ -40,9 +40,7 @@ fn configure() -> laravel::foundation::ApplicationBuilder {
             "DATABASE_URL",
             "sqlite:////permission-tests/memory?mode=memory&cache=private",
         )
-        .with_migrations(laravel_rust_database_macros::migrations!(
-            "tests/migrations"
-        ))
+        .with_migrations(spatie_package_tools::migrations!("tests/migrations"))
         .refresh_database()
 }
 
@@ -57,9 +55,7 @@ fn team_configuration() -> laravel::foundation::ApplicationBuilder {
         .with_config(|config, _| {
             config.cache.add_store("permissions", StoreConfig::Memory);
         })
-        .with_migrations(laravel_rust_database_macros::migrations!(
-            "tests/team_migrations"
-        ))
+        .with_migrations(spatie_package_tools::migrations!("tests/team_migrations"))
 }
 
 fn application() -> Application {

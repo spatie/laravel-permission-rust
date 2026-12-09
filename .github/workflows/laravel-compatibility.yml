@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - laravel: '0.1.0'
-            package-tools: '0.1.0'
+          - laravel: '0.3.0'
+            package-tools: '0.1.8'
           - laravel: latest
             package-tools: latest
     steps:
@@ -36,9 +36,6 @@ jobs:
           PACKAGE_TOOLS_VERSION: ${{ matrix.package-tools }}
         run: |
           framework=$(cargo pkgid laravel-rust)
-          if [ "$LARAVEL_VERSION" != latest ]; then
-            cargo update -p laravel-rust-database-macros@0.1 --precise "$LARAVEL_VERSION"
-          fi
           if [ "$PACKAGE_TOOLS_VERSION" = latest ]; then
             cargo update -p spatie-laravel-package-tools
           else
