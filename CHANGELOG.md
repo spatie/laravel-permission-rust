@@ -36,6 +36,8 @@
 
 ## Unreleased
 
+- Keep bulk assignment transactions off the caller's stack, which they could overflow in debug builds on Laravel Rust 0.4.
+
 - Document the public API and enforce documentation, `Debug` and selected pedantic ownership lints.
 - Replace `Error::Invalid(String)` with `EmptyField`, `ExpectedRole`, `ExpectedPermission`,
   `TeamDoesNotMatch` and `UserDoesNotExist`. Domain errors remain downcastable from Laravel errors.

@@ -279,7 +279,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
 
     /// Attach this role to trusted subjects atomically. All guards must match.
     pub async fn assign_to_models(&self, subjects: &[Subject]) -> Result<()> {
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             for subject in subjects {
                 self.registrar
                     .user(subject.clone())?
@@ -287,13 +287,13 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                     .await?;
             }
             Ok(())
-        })
+        }))
         .await
     }
 
     /// Detach this role from the selected subjects atomically, leaving other roles untouched.
     pub async fn remove_from_models(&self, subjects: &[Subject]) -> Result<()> {
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             for subject in subjects {
                 self.registrar
                     .user(subject.clone())?
@@ -301,7 +301,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                     .await?;
             }
             Ok(())
-        })
+        }))
         .await
     }
 
@@ -314,7 +314,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                 return Err(Error::TeamDoesNotMatch.into());
             }
         }
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             // Keep the nested transaction future off callers' limited stacks.
             Box::pin(self.assign_to_models(subjects)).await?;
             let existing: Vec<Assignment<R::ModelKey>> = self
@@ -334,7 +334,7 @@ impl<R: RoleModel> RoleAssignments<'_, R> {
                 }
             }
             Ok(())
-        })
+        }))
         .await
     }
 }

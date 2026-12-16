@@ -69,7 +69,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
 
     /// Grant directly to trusted subjects atomically. Every subject guard must match.
     pub async fn assign_to_models(&self, subjects: &[Subject]) -> Result<()> {
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             for subject in subjects {
                 self.registrar
                     .user(subject.clone())?
@@ -77,13 +77,13 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
                     .await?;
             }
             Ok(())
-        })
+        }))
         .await
     }
 
     /// Revoke direct grants atomically without changing inherited permissions.
     pub async fn remove_from_models(&self, subjects: &[Subject]) -> Result<()> {
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             for subject in subjects {
                 self.registrar
                     .user(subject.clone())?
@@ -91,7 +91,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
                     .await?;
             }
             Ok(())
-        })
+        }))
         .await
     }
 
@@ -103,7 +103,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
                 return Err(crate::Error::TeamDoesNotMatch.into());
             }
         }
-        db::transaction(async |_| {
+        Box::pin(db::transaction(async |_| {
             self.registrar.permission(&self.permission).await?;
             self.assign_to_models(subjects).await?;
             let existing: Vec<Assignment<R::ModelKey>> = self
@@ -120,7 +120,7 @@ impl<R: RoleModel> PermissionAssignments<'_, R> {
                 }
             }
             Ok(())
-        })
+        }))
         .await
     }
 }
