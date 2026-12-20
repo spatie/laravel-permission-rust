@@ -147,6 +147,19 @@ impl<R: RoleModel> User<'_, R> {
 
     /// Check role membership. Unknown roles deny; guard and database failures propagate.
     pub async fn has_role(&self, role: impl Into<Identifier<R::Key>>) -> Result<bool> {
+        let role = role.into();
+        if let Identifier::Name(name) = role {
+            let roles = self
+                .registrar
+                .visible_roles(&self.subject.guard, self.subject.team_id.as_deref())?
+                .filter(R::NAME.eq(name))
+                .select_column(R::META.key);
+            return self
+                .assignments(R::MODEL_ROLES)?
+                .filter(col(R::ROLE_PIVOT_KEY).is_in(roles))
+                .exists()
+                .await;
+        }
         let role = match self
             .registrar
             .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
@@ -236,9 +249,13 @@ impl<R: RoleModel> User<'_, R> {
             .collect();
         let mut desired = BTreeSet::new();
         for role in roles {
-            let role = match self
+            let keys = match self
                 .registrar
-                .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
+                .matching_role_keys(
+                    role.into(),
+                    &self.subject.guard,
+                    self.subject.team_id.as_deref(),
+                )
                 .await
             {
                 Err(error)
@@ -251,11 +268,16 @@ impl<R: RoleModel> User<'_, R> {
                 }
                 result => result?,
             };
-            let key = role.grant_key();
-            if !assigned.contains(&key) {
+            let mut matched = false;
+            for key in keys {
+                if assigned.contains(&key) {
+                    desired.insert(key);
+                    matched = true;
+                }
+            }
+            if !matched {
                 return Ok(false);
             }
-            desired.insert(key);
         }
         Ok(assigned == desired)
     }

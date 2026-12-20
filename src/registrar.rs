@@ -291,6 +291,33 @@ impl<R: RoleModel> Registrar<R> {
             .ok_or_else(|| Error::RoleDoesNotExist(format!("{identifier:?}"), guard.into()).into())
     }
 
+    pub(crate) async fn matching_role_keys(
+        &self,
+        identifier: Identifier<R::Key>,
+        guard: &str,
+        team: Option<&str>,
+    ) -> Result<Vec<R::Key>> {
+        if let Identifier::Name(name) = &identifier {
+            let keys: Vec<_> = self
+                .visible_roles(guard, team)?
+                .filter(R::NAME.eq(name.clone()))
+                .get()
+                .await?
+                .into_iter()
+                .map(|role| role.grant_key())
+                .collect();
+            if keys.is_empty() {
+                return Err(
+                    Error::RoleDoesNotExist(format!("{identifier:?}"), guard.into()).into(),
+                );
+            }
+            return Ok(keys);
+        }
+        Ok(vec![
+            self.find_role(identifier, guard, team).await?.grant_key(),
+        ])
+    }
+
     /// Hard-delete a permission, cascade its grants and invalidate the catalog after commit.
     pub async fn delete_permission(&self, permission: &R::Permission) -> Result<()> {
         R::Permission::query()

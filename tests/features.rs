@@ -811,3 +811,132 @@ async fn custom_team_queries_preserve_guard_morph_filters_and_unique_membership(
     );
     Ok(())
 }
+
+#[laravel::test(app = application)]
+async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exists()
+-> laravel::Result<()> {
+    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+    let global_admin = registrar.create_role("admin", "web", None).await?;
+    let team_admin = registrar.create_role("admin", "web", Some("1")).await?;
+    let other_team_admin = registrar.create_role("admin", "web", Some("2")).await?;
+    let api_admin = registrar.create_role("admin", "api", None).await?;
+    let first = create!(Account {
+        email: "global-admin@example.test",
+        password: "secret",
+        super_admin: false
+    })
+    .await?;
+    let second = create!(Account {
+        email: "team-admin@example.test",
+        password: "secret",
+        super_admin: false
+    })
+    .await?;
+    let third = create!(Account {
+        email: "other@example.test",
+        password: "secret",
+        super_admin: false
+    })
+    .await?;
+
+    let first_user = registrar.user(Subject::for_model(&first, "web").for_team(1))?;
+    let second_user = registrar.user(Subject::for_model(&second, "web").for_team(1))?;
+    let third_user = registrar.user(Subject::for_model(&third, "web").for_team(1))?;
+    first_user.assign_role(&global_admin).await?;
+    second_user.assign_role(&team_admin).await?;
+    registrar
+        .for_model(&third)?
+        .for_team(2)?
+        .assign_role(&other_team_admin)
+        .await?;
+    registrar
+        .user(Subject::for_model(&third, "api").for_team(1))?
+        .assign_role(&api_admin)
+        .await?;
+
+    assert!(first_user.has_role("admin").await?);
+    assert!(first_user.has_any_role(["admin"]).await?);
+    assert!(first_user.has_all_roles(["admin"]).await?);
+    assert!(first_user.has_exact_roles(["admin"]).await?);
+    assert!(first_user.has_role(&global_admin).await?);
+    assert!(!first_user.has_role(&team_admin).await?);
+    assert!(first_user.has_exact_roles([&global_admin]).await?);
+    assert!(!first_user.has_exact_roles([&team_admin]).await?);
+
+    assert!(second_user.has_role("admin").await?);
+    assert!(second_user.has_exact_roles(["admin"]).await?);
+    assert!(second_user.has_role(&team_admin).await?);
+    assert!(!second_user.has_role(&global_admin).await?);
+    assert!(!third_user.has_role("admin").await?);
+
+    let scope = spatie_permission::Scope {
+        guard: "web",
+        team: Some("1"),
+    };
+    let with_admin: Vec<i64> = registrar
+        .query_role(
+            &scope,
+            &[spatie_permission::Identifier::from("admin")],
+            false,
+            Account::query().order_by(Account::id),
+        )
+        .await?
+        .get()
+        .await?
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assert_eq!(with_admin, [first.id, second.id]);
+
+    let without_admin: Vec<i64> = registrar
+        .query_role(
+            &scope,
+            &[spatie_permission::Identifier::from("admin")],
+            true,
+            Account::query().order_by(Account::id),
+        )
+        .await?
+        .get()
+        .await?
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assert_eq!(without_admin, [third.id]);
+
+    let with_global_only: Vec<i64> = registrar
+        .query_role(
+            &scope,
+            &[spatie_permission::Identifier::from(&global_admin)],
+            false,
+            Account::query().order_by(Account::id),
+        )
+        .await?
+        .get()
+        .await?
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assert_eq!(with_global_only, [first.id]);
+
+    first_user.assign_role(&team_admin).await?;
+    assert!(first_user.has_exact_roles(["admin"]).await?);
+    assert!(!first_user.has_exact_roles([&global_admin]).await?);
+    assert!(
+        first_user
+            .has_exact_roles([&global_admin, &team_admin])
+            .await?
+    );
+    assert!(
+        registrar
+            .query_role(
+                &scope,
+                &[spatie_permission::Identifier::from("missing")],
+                false,
+                Account::query(),
+            )
+            .await
+            .is_err()
+    );
+
+    Ok(())
+}
