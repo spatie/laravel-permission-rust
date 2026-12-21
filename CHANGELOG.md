@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8 - 2026-12-21
+
+- Match assigned global roles by name even when a team-specific role shares the name, including any/all checks and role middleware. Thanks to Keith Gulbro (@keithgulbro).
+- Preserve single-role scope resolution and reject a single-role exact check when both namesakes are assigned.
+
 ## 0.1.7 - Unreleased
 
 - Require Package Tools >=0.1.10, <1.0 and use `PermissionConfig` as the package identity to keep nested package providers distinct. The public return type remains `impl ServiceProvider`.

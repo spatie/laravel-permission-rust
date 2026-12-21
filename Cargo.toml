@@ -1,6 +1,6 @@
 [package]
 name = "spatie-laravel-permission"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 rust-version = "1.99"
 description = "Associate users with roles and permissions"

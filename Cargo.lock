@@ -2997,7 +2997,7 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-permission"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "laravel-rust",
  "serde",
