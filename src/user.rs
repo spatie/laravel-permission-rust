@@ -147,6 +147,19 @@ impl<R: RoleModel> User<'_, R> {
 
     /// Check role membership. Unknown roles deny; guard and database failures propagate.
     pub async fn has_role(&self, role: impl Into<Identifier<R::Key>>) -> Result<bool> {
+        let role = role.into();
+        if let Identifier::Name(name) = role {
+            let roles = self
+                .registrar
+                .visible_roles(&self.subject.guard, self.subject.team_id.as_deref())?
+                .filter(R::NAME.eq(name))
+                .select_column(R::META.key);
+            return self
+                .assignments(R::MODEL_ROLES)?
+                .filter(col(R::ROLE_PIVOT_KEY).is_in(roles))
+                .exists()
+                .await;
+        }
         let role = match self
             .registrar
             .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
@@ -228,14 +241,19 @@ impl<R: RoleModel> User<'_, R> {
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<bool> {
-        let assigned: BTreeSet<_> = self
-            .roles()
-            .await?
-            .iter()
-            .map(GrantModel::grant_key)
-            .collect();
+        let assigned_roles = self.roles().await?;
+        let assigned: BTreeSet<_> = assigned_roles.iter().map(GrantModel::grant_key).collect();
         let mut desired = BTreeSet::new();
         for role in roles {
+            let role = role.into();
+            if let Identifier::Name(name) = role {
+                let Some(role) = assigned_roles.iter().find(|role| role.grant_name() == name)
+                else {
+                    return Ok(false);
+                };
+                desired.insert(role.grant_key());
+                continue;
+            }
             let role = match self
                 .registrar
                 .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
