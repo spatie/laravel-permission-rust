@@ -85,9 +85,10 @@ impl<R: RoleModel> Registrar<R> {
     ) -> Result<Builder<M>> {
         let mut ids = Vec::new();
         for role in roles {
-            ids.extend(
-                self.matching_role_keys(role.clone(), scope.guard, scope.team)
-                    .await?,
+            ids.push(
+                self.find_role(role.clone(), scope.guard, scope.team)
+                    .await?
+                    .grant_key(),
             );
         }
         let assigned = self

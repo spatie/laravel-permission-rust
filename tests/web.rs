@@ -8,6 +8,54 @@ use spatie_permission::{PermissionConfig, Subject};
 use support::*;
 
 #[laravel::test]
+async fn middleware_accepts_an_assigned_global_role_with_a_team_namesake() -> laravel::Result<()> {
+    let config = PermissionConfig {
+        teams: true,
+        ..Default::default()
+    };
+    let (_directory, app) = setup(config.clone()).await;
+    app.scope(async || {
+        let registrar = PermissionRegistrar::new(config)?;
+        let writer = account("writer@example.test", false).await?;
+        let other = account("other-team@example.test", false).await?;
+        let global = registrar.create_role("writer", "web", None).await?;
+        registrar.create_role("writer", "web", Some("1")).await?;
+        registrar
+            .for_model(&writer)?
+            .for_team(1)?
+            .assign_role(&global)
+            .await?;
+        registrar
+            .for_model(&other)?
+            .for_team(2)?
+            .assign_role(&global)
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    for (email, allowed) in [
+        ("writer@example.test", true),
+        ("other-team@example.test", false),
+    ] {
+        let login = app
+            .post("/login")
+            .json(json!({ "email": email, "password": "correct-password" }))
+            .await;
+        login.assert_ok();
+        for path in ["/role", "/either"] {
+            let response = app.get(path).with_cookies_from(&login).await;
+            if allowed {
+                response.assert_ok();
+            } else {
+                response.assert_forbidden();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn credentials_session_cookies_authentication_permissions_and_policies() -> laravel::Result<()>
 {
     let config = PermissionConfig {

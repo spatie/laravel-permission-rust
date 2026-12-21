@@ -813,7 +813,7 @@ async fn custom_team_queries_preserve_guard_morph_filters_and_unique_membership(
 }
 
 #[laravel::test(app = application)]
-async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exists()
+async fn role_name_checks_match_assigned_namesakes_without_expanding_scopes_or_exact_checks()
 -> laravel::Result<()> {
     let registrar = laravel::resolve::<PermissionRegistrar>().await?;
     let global_admin = registrar.create_role("admin", "web", None).await?;
@@ -855,11 +855,13 @@ async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exi
         .await?;
 
     assert!(first_user.has_role("admin").await?);
-    assert!(first_user.has_any_role(["admin"]).await?);
+    assert!(first_user.has_any_role(["missing", "admin"]).await?);
     assert!(first_user.has_all_roles(["admin"]).await?);
     assert!(first_user.has_exact_roles(["admin"]).await?);
     assert!(first_user.has_role(&global_admin).await?);
+    assert!(first_user.has_role(global_admin.id).await?);
     assert!(!first_user.has_role(&team_admin).await?);
+    assert!(!first_user.has_role(team_admin.id).await?);
     assert!(first_user.has_exact_roles([&global_admin]).await?);
     assert!(!first_user.has_exact_roles([&team_admin]).await?);
 
@@ -868,6 +870,9 @@ async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exi
     assert!(second_user.has_role(&team_admin).await?);
     assert!(!second_user.has_role(&global_admin).await?);
     assert!(!third_user.has_role("admin").await?);
+    assert!(!third_user.has_any_role(["admin"]).await?);
+    assert!(!third_user.has_all_roles(["admin"]).await?);
+    assert!(!first_user.for_team(2)?.has_role("admin").await?);
 
     let scope = spatie_permission::Scope {
         guard: "web",
@@ -886,7 +891,7 @@ async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exi
         .into_iter()
         .map(|account| account.id)
         .collect();
-    assert_eq!(with_admin, [first.id, second.id]);
+    assert_eq!(with_admin, [second.id]);
 
     let without_admin: Vec<i64> = registrar
         .query_role(
@@ -901,7 +906,7 @@ async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exi
         .into_iter()
         .map(|account| account.id)
         .collect();
-    assert_eq!(without_admin, [third.id]);
+    assert_eq!(without_admin, [first.id, third.id]);
 
     let with_global_only: Vec<i64> = registrar
         .query_role(
@@ -919,7 +924,7 @@ async fn role_name_checks_and_scopes_match_global_roles_when_a_team_namesake_exi
     assert_eq!(with_global_only, [first.id]);
 
     first_user.assign_role(&team_admin).await?;
-    assert!(first_user.has_exact_roles(["admin"]).await?);
+    assert!(!first_user.has_exact_roles(["admin"]).await?);
     assert!(!first_user.has_exact_roles([&global_admin]).await?);
     assert!(
         first_user

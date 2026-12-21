@@ -241,21 +241,22 @@ impl<R: RoleModel> User<'_, R> {
         &self,
         roles: impl IntoIterator<Item = impl Into<Identifier<R::Key>>>,
     ) -> Result<bool> {
-        let assigned: BTreeSet<_> = self
-            .roles()
-            .await?
-            .iter()
-            .map(GrantModel::grant_key)
-            .collect();
+        let assigned_roles = self.roles().await?;
+        let assigned: BTreeSet<_> = assigned_roles.iter().map(GrantModel::grant_key).collect();
         let mut desired = BTreeSet::new();
         for role in roles {
-            let keys = match self
+            let role = role.into();
+            if let Identifier::Name(name) = role {
+                let Some(role) = assigned_roles.iter().find(|role| role.grant_name() == name)
+                else {
+                    return Ok(false);
+                };
+                desired.insert(role.grant_key());
+                continue;
+            }
+            let role = match self
                 .registrar
-                .matching_role_keys(
-                    role.into(),
-                    &self.subject.guard,
-                    self.subject.team_id.as_deref(),
-                )
+                .find_role(role, &self.subject.guard, self.subject.team_id.as_deref())
                 .await
             {
                 Err(error)
@@ -268,16 +269,11 @@ impl<R: RoleModel> User<'_, R> {
                 }
                 result => result?,
             };
-            let mut matched = false;
-            for key in keys {
-                if assigned.contains(&key) {
-                    desired.insert(key);
-                    matched = true;
-                }
-            }
-            if !matched {
+            let key = role.grant_key();
+            if !assigned.contains(&key) {
                 return Ok(false);
             }
+            desired.insert(key);
         }
         Ok(assigned == desired)
     }
